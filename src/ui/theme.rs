@@ -1,0 +1,313 @@
+//! Fonts and egui styling.
+
+use egui::{Color32, Context, FontData, FontDefinitions, FontFamily, FontId, Stroke, Style, TextStyle, Visuals};
+
+use crate::core::config::Config;
+
+pub struct UiTheme {
+    pub dark: bool,
+    pub background: Color32,
+    pub panel: Color32,
+    pub panel_light: Color32,
+    pub accent: Color32,
+    pub text: Color32,
+    pub muted: Color32,
+    pub border: Color32,
+    pub tab_active: Color32,
+    pub selection: Color32,
+}
+
+pub fn install_fonts(ctx: &Context, requested_family: &str) {
+    let mut fonts = FontDefinitions::default();
+    fonts.font_data.insert(
+        "JetBrainsMonoNF".into(),
+        std::sync::Arc::new(FontData::from_static(include_bytes!(
+            "../../assets/JetBrainsMonoNerdFont-Regular.ttf"
+        ))),
+    );
+    if let Some(family) = fonts.families.get_mut(&FontFamily::Monospace) {
+        family.insert(0, "JetBrainsMonoNF".into());
+    }
+    if let Some((name, path)) = system_monospace(requested_family) {
+        if let Ok(data) = std::fs::read(path) {
+            fonts
+                .font_data
+                .insert(name.into(), std::sync::Arc::new(FontData::from_owned(data)));
+            if let Some(family) = fonts.families.get_mut(&FontFamily::Monospace) {
+                family.insert(0, name.into());
+            }
+        }
+    }
+    install_windows_fonts(&mut fonts);
+    ctx.set_fonts(fonts);
+}
+
+/// Use the native Windows UI typeface and system fallback fonts.
+///
+/// egui ships with Ubuntu Light for its proportional family, which makes the
+/// toolbar and settings look like a Linux/GTK application on Windows. Segoe UI
+/// is the Windows system UI font; the symbol, emoji and CJK font files are
+/// only used as fallbacks for glyphs the terminal/UI font does not contain.
+fn install_windows_fonts(fonts: &mut FontDefinitions) {
+    #[cfg(not(target_os = "windows"))]
+    let _ = fonts;
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::path::PathBuf;
+
+        let directory = std::env::var_os("SystemRoot")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+            .join("Fonts");
+
+        let mut add = |name: &str, file: &str, families: &[FontFamily], front: bool| {
+            let path = directory.join(file);
+            let Ok(data) = std::fs::read(path) else {
+                return;
+            };
+            fonts
+                .font_data
+                .insert(name.into(), std::sync::Arc::new(FontData::from_owned(data)));
+            for family in families {
+                let list = fonts.families.entry(family.clone()).or_default();
+                if front {
+                    list.insert(0, name.into());
+                } else if !list.iter().any(|existing| existing.as_str() == name) {
+                    list.push(name.into());
+                }
+            }
+        };
+
+        add(
+            "WindowsSegoeUI",
+            "segoeui.ttf",
+            &[FontFamily::Proportional],
+            true,
+        );
+        for (name, file) in [
+            ("WindowsSegoeUISymbol", "seguisym.ttf"),
+            ("WindowsSegoeUIEmoji", "seguiemj.ttf"),
+            ("WindowsYaHei", "msyh.ttc"),
+        ] {
+            add(
+                name,
+                file,
+                &[FontFamily::Proportional, FontFamily::Monospace],
+                false,
+            );
+        }
+    }
+}
+
+fn system_monospace(requested: &str) -> Option<(&'static str, &'static str)> {
+    let requested = requested.trim().to_ascii_lowercase();
+    let candidates: &[(&str, &str, &str)] = &[
+        ("consolas", "SystemMono", r"C:\Windows\Fonts\consola.ttf"),
+        ("courier new", "SystemMono", r"C:\Windows\Fonts\cour.ttf"),
+        ("lucida console", "SystemMono", r"C:\Windows\Fonts\lucon.ttf"),
+        ("cascadia", "SystemMono", r"C:\Windows\Fonts\CascadiaMono.ttf"),
+        ("dejavu sans mono", "SystemMono", "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"),
+        ("liberation mono", "SystemMono", "/usr/share/fonts/truetype/liberation2/LiberationMono-Regular.ttf"),
+        ("liberation mono", "SystemMono", "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf"),
+        ("ubuntu mono", "SystemMono", "/usr/share/fonts/truetype/ubuntu/UbuntuMono-R.ttf"),
+        ("menlo", "SystemMono", "/System/Library/Fonts/Menlo.ttc"),
+        ("sf mono", "SystemMono", "/System/Library/Fonts/SFNSMono.ttf"),
+    ];
+    candidates
+        .iter()
+        .find(|(family, _, path)| requested.contains(family) && std::path::Path::new(path).is_file())
+        .map(|(_, name, path)| (*name, *path))
+}
+
+pub fn theme_for(config: &Config) -> UiTheme {
+    let palette = config.color_scheme().palette();
+    let mode = config.appearance.color_scheme_mode.as_str();
+    let background = palette.background;
+    let luminance = relative_luminance(background);
+    let dark = match mode {
+        "light" => false,
+        "dark" => true,
+        _ => luminance < 0.4,
+    };
+    let accent = if dark {
+        palette.colors[4]
+    } else {
+        palette.colors[4].linear_multiply(0.85)
+    };
+    let background = if config.terminal.background == "colorScheme" {
+        background
+    } else if dark {
+        Color32::from_rgb(24, 24, 27)
+    } else {
+        Color32::from_rgb(240, 240, 242)
+    };
+    let panel = if dark {
+        background.linear_multiply(1.18)
+    } else {
+        background.linear_multiply(0.96)
+    };
+    let panel_light = if dark {
+        background.linear_multiply(1.35)
+    } else {
+        background.linear_multiply(0.90)
+    };
+    let text = if dark {
+        Color32::from_rgb(220, 220, 224)
+    } else {
+        Color32::from_rgb(32, 32, 36)
+    };
+    let muted = blend(text, background, 0.45);
+    let border = blend(text, background, 0.15);
+    let tab_active = if dark {
+        panel_light
+    } else {
+        Color32::WHITE
+    };
+    let selection = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 100);
+    UiTheme {
+        dark,
+        background,
+        panel,
+        panel_light,
+        accent,
+        text,
+        muted,
+        border,
+        tab_active,
+        selection,
+    }
+}
+
+pub fn apply(ctx: &Context, config: &Config, zoom: f32) {
+    let theme = theme_for(config);
+    let mut visuals = if theme.dark { Visuals::dark() } else { Visuals::light() };
+    visuals.panel_fill = theme.panel;
+    visuals.window_fill = theme.panel;
+    visuals.extreme_bg_color = theme.background;
+    visuals.faint_bg_color = theme.panel_light;
+    visuals.override_text_color = Some(theme.text);
+    visuals.hyperlink_color = theme.accent;
+    visuals.selection.bg_fill = theme.selection;
+    visuals.selection.stroke.color = theme.text;
+    visuals.widgets.noninteractive.bg_fill = theme.panel;
+    visuals.widgets.noninteractive.bg_stroke.color = theme.border;
+    visuals.widgets.inactive.bg_fill = blend(theme.panel_light, theme.text, 0.10);
+    visuals.widgets.inactive.fg_stroke.color = theme.text;
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, theme.border);
+    visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(4);
+    visuals.widgets.hovered.bg_fill = blend(theme.panel_light, theme.accent, 0.20);
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, theme.muted);
+    visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(4);
+    visuals.widgets.active.bg_fill = blend(theme.panel_light, theme.accent, 0.25);
+    visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, theme.accent);
+    visuals.widgets.active.corner_radius = egui::CornerRadius::same(4);
+    visuals.window_stroke.color = theme.border;
+    visuals.window_corner_radius = egui::CornerRadius::same(6);
+
+    let mut style = Style {
+        visuals,
+        ..Default::default()
+    };
+    style.spacing.item_spacing = egui::vec2(6.0, 5.0);
+    style.spacing.button_padding = egui::vec2(7.0, 3.0);
+    style.spacing.scroll.bar_width = 8.0;
+    style.text_styles.insert(TextStyle::Body, FontId::proportional(14.0));
+    style.text_styles.insert(TextStyle::Button, FontId::proportional(14.0));
+    style.text_styles.insert(TextStyle::Small, FontId::proportional(11.0));
+    style.text_styles.insert(TextStyle::Heading, FontId::proportional(18.0));
+    style.text_styles.insert(TextStyle::Monospace, FontId::monospace(13.0));
+
+    ctx.set_style(style);
+    ctx.set_zoom_factor(zoom.clamp(0.5, 3.0));
+}
+
+pub fn term_font(config: &Config, zoom: f32) -> FontId {
+    let size = (config.terminal.font_size * zoom).clamp(5.0, 80.0);
+    FontId::monospace(size)
+}
+
+pub fn cell_size(ctx: &Context, font: &FontId) -> (f32, f32) {
+    // Measure a run through the same shaper used to draw terminal text.
+    // `glyph_width` is the unrounded advance and can differ from the advances
+    // actually used by a run at fractional DPI scales, which makes text drift
+    // away from the cell cursor over the length of a command line.
+    let width = ctx.fonts(|fonts| {
+        let sample = "M".repeat(32);
+        fonts
+            .layout_no_wrap(sample, font.clone(), Color32::WHITE)
+            .size()
+            .x
+            / 32.0
+    });
+    let height = ctx.fonts(|fonts| fonts.row_height(font));
+    (width.max(1.0), height.max(1.0))
+}
+
+pub fn blend(a: Color32, b: Color32, t: f32) -> Color32 {
+    let t = t.clamp(0.0, 1.0);
+    let mix = |x: u8, y: u8| (x as f32 * (1.0 - t) + y as f32 * t).round() as u8;
+    Color32::from_rgba_unmultiplied(
+        mix(a.r(), b.r()),
+        mix(a.g(), b.g()),
+        mix(a.b(), b.b()),
+        mix(a.a(), b.a()),
+    )
+}
+
+pub fn relative_luminance(color: Color32) -> f32 {
+    let channel = |value: u8| {
+        let value = value as f32 / 255.0;
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(color.r()) + 0.7152 * channel(color.g()) + 0.0722 * channel(color.b())
+}
+
+pub fn ensure_contrast(foreground: Color32, background: Color32, minimum: f32) -> Color32 {
+    if minimum <= 1.0 {
+        return foreground;
+    }
+    let fg = relative_luminance(foreground);
+    let bg = relative_luminance(background);
+    let ratio = (fg.max(bg) + 0.05) / (fg.min(bg) + 0.05);
+    if ratio >= minimum {
+        return foreground;
+    }
+    let target = if bg > 0.5 { Color32::BLACK } else { Color32::WHITE };
+    blend(foreground, target, 0.55)
+}
+
+pub fn color_from_hex(value: &str, fallback: Color32) -> Color32 {
+    crate::core::schemes::parse_color(value).unwrap_or(fallback)
+}
+
+pub fn hex(color: Color32) -> String {
+    format!("#{:02x}{:02x}{:02x}", color.r(), color.g(), color.b())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn luminance_orders_black_and_white() {
+        assert!(relative_luminance(Color32::BLACK) < relative_luminance(Color32::WHITE));
+    }
+
+    #[test]
+    fn blending_moves_towards_target() {
+        let mixed = blend(Color32::BLACK, Color32::WHITE, 0.5);
+        assert!((mixed.r() as i32 - 128).abs() <= 1);
+    }
+
+    #[test]
+    fn hex_round_trip() {
+        let value = Color32::from_rgb(10, 20, 30);
+        assert_eq!(hex(value), "#0a141e");
+        assert_eq!(color_from_hex("#0a141e", Color32::WHITE), value);
+    }
+}

@@ -1,0 +1,12 @@
+# Windows x64 cross-compilation.
+#
+# Install a mingw-w64 x86_64 toolchain and put its `bin` directory on PATH
+# (scripts/build-windows-x64.sh detects $MINGW_PREFIX and
+# $HOME/mingw64/usr/bin):
+#
+#   rustup target add x86_64-pc-windows-gnu
+#   ./scripts/build-windows-x64.sh
+#
+[target.x86_64-pc-windows-gnu]
+linker = "x86_64-w64-mingw32-gcc"
+ar = "x86_64-w64-mingw32-ar"

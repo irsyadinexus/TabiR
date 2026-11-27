@@ -1,0 +1,15 @@
+# Build output
+/target/
+/dist/
+
+# Local tooling and caches
+*.log
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+.DS_Store
+.idea/
+.vscode/
+.cache/
