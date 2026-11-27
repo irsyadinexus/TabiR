@@ -267,18 +267,57 @@ pub fn relative_luminance(color: Color32) -> f32 {
     0.2126 * channel(color.r()) + 0.7152 * channel(color.g()) + 0.0722 * channel(color.b())
 }
 
+fn contrast_ratio(a: Color32, b: Color32) -> f32 {
+    let a = relative_luminance(a);
+    let b = relative_luminance(b);
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// Move one channel 10% toward `target`, matching xterm.js' contrast walk.
+fn walk_channel(value: u8, target: u8) -> u8 {
+    if target == 255 {
+        value.saturating_add(((255 - value) as f32 * 0.1).ceil() as u8)
+    } else {
+        value.saturating_sub((value as f32 * 0.1).ceil() as u8)
+    }
+}
+
+fn walk_contrast(foreground: Color32, background: Color32, minimum: f32, lighter: bool) -> Color32 {
+    let mut color = foreground;
+    while contrast_ratio(color, background) < minimum {
+        let next = Color32::from_rgba_unmultiplied(
+            walk_channel(color.r(), if lighter { 255 } else { 0 }),
+            walk_channel(color.g(), if lighter { 255 } else { 0 }),
+            walk_channel(color.b(), if lighter { 255 } else { 0 }),
+            foreground.a(),
+        );
+        if next == color {
+            break;
+        }
+        color = next;
+    }
+    color
+}
+
+/// Raise a cell's foreground to the configured contrast floor, changing it only
+/// as far as needed. xterm.js walks 10% at a time and prefers the direction the
+/// color already leans, which keeps muted text muted instead of washing it out.
 pub fn ensure_contrast(foreground: Color32, background: Color32, minimum: f32) -> Color32 {
-    if minimum <= 1.0 {
+    if minimum <= 1.0 || contrast_ratio(foreground, background) >= minimum {
         return foreground;
     }
-    let fg = relative_luminance(foreground);
-    let bg = relative_luminance(background);
-    let ratio = (fg.max(bg) + 0.05) / (fg.min(bg) + 0.05);
-    if ratio >= minimum {
-        return foreground;
+    let foreground_is_lighter =
+        relative_luminance(foreground) >= relative_luminance(background);
+    let first = walk_contrast(foreground, background, minimum, foreground_is_lighter);
+    if contrast_ratio(first, background) >= minimum {
+        return first;
     }
-    let target = if bg > 0.5 { Color32::BLACK } else { Color32::WHITE };
-    blend(foreground, target, 0.55)
+    let fallback = walk_contrast(foreground, background, minimum, !foreground_is_lighter);
+    if contrast_ratio(fallback, background) > contrast_ratio(first, background) {
+        fallback
+    } else {
+        first
+    }
 }
 
 pub fn color_from_hex(value: &str, fallback: Color32) -> Color32 {
@@ -302,6 +341,17 @@ mod tests {
     fn blending_moves_towards_target() {
         let mixed = blend(Color32::BLACK, Color32::WHITE, 0.5);
         assert!((mixed.r() as i32 - 128).abs() <= 1);
+    }
+
+    #[test]
+    fn contrast_adjustment_keeps_muted_text_muted() {
+        let background = Color32::from_rgb(0x17, 0x17, 0x17);
+        // OMP's 256-color `dim` token (ANSI 242) used for its prompt suggestion.
+        let hint = Color32::from_rgb(108, 108, 108);
+        let adjusted = ensure_contrast(hint, background, 4.0);
+        let ratio = contrast_ratio(adjusted, background);
+        assert!(ratio >= 4.0, "contrast floor not met: {ratio}");
+        assert!(ratio < 5.0, "muted text overshot the contrast floor: {ratio}");
     }
 
     #[test]
