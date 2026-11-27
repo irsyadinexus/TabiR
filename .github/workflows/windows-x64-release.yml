@@ -1,0 +1,64 @@
+name: Windows x64 Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-gnu
+
+      - name: Install MinGW-w64 and zip
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mingw-w64 zip
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-x64
+
+      - name: Build Windows x64 release
+        run: ./scripts/build-windows-x64.sh
+
+      - name: Package release
+        run: |
+          set -euo pipefail
+          stage=dist/TabiR-x64
+          rm -rf "$stage"
+          mkdir -p "$stage"
+          cp dist/TabiR-x64.exe "$stage/"
+          cp -r dist/assets "$stage/assets"
+          cp README.md LICENSE "$stage/"
+          (cd dist && zip -r -9 TabiR-x64-windows.zip TabiR-x64)
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TabiR-x64-windows
+          path: dist/TabiR-x64-windows.zip
+          if-no-files-found: error
+
+      - name: Publish GitHub release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/TabiR-x64-windows.zip
+          generate_release_notes: true
+          fail_on_unmatched_files: true
