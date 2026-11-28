@@ -13,7 +13,9 @@ use serde_yaml::{Mapping as YamlMap, Value as Yaml};
 
 use super::schemes::TerminalColorScheme;
 
-pub const CONFIG_VERSION: u32 = 1;
+pub const CONFIG_VERSION: u32 = 2;
+const LEGACY_SCROLLBACK_DEFAULT: usize = 25_000;
+const SCROLLBACK_DEFAULT: usize = 10_000;
 
 // ---------------------------------------------------------------------------
 // Platform defaults
@@ -326,7 +328,7 @@ impl Default for Terminal {
             search_regex_always_enabled: false,
             search_options: SearchOptions::default(),
             detect_progress: true,
-            scrollback_lines: 25000,
+            scrollback_lines: SCROLLBACK_DEFAULT,
             draw_bold_text_in_bright_colors: true,
             sixel: true,
             minimum_contrast_ratio: 4.0,
@@ -536,6 +538,24 @@ impl Config {
         serde_yaml::from_value(value)
     }
 
+    /// Apply one-time schema migrations. Returns whether anything changed.
+    ///
+    /// Version 2 lowers the default scrollback from 25,000 to 10,000. Only a
+    /// config that still has the old default is changed; other values are
+    /// preserved. After this migration, version 2 configs may keep 25,000 if
+    /// the user selects it again.
+    pub fn apply_migrations(&mut self, previous_version: u32) -> bool {
+        let mut changed = false;
+        if previous_version < 2 && self.terminal.scrollback_lines == LEGACY_SCROLLBACK_DEFAULT {
+            self.terminal.scrollback_lines = SCROLLBACK_DEFAULT;
+            changed = true;
+        }
+        if changed {
+            self.version = CONFIG_VERSION;
+        }
+        changed
+    }
+
     pub fn to_yaml(&self) -> Yaml {
         let mut value = serde_yaml::to_value(self).unwrap_or(Yaml::Null);
         strip_non_structural(&mut value);
@@ -581,16 +601,35 @@ impl ConfigStore {
 
         match fs::read_to_string(&store.path) {
             Ok(source) => match serde_yaml::from_str::<Yaml>(&source) {
-                Ok(user) => match Config::from_yaml(user) {
-                    Ok(config) => store.config = config,
-                    Err(err) => {
-                        store.load_error = Some(format!(
-                            "Could not parse {}: {err}. Using defaults; the original file was kept.",
-                            store.path.display()
-                        ));
-                        log::error!("{}", store.load_error.as_deref().unwrap_or(""));
+                Ok(user) => {
+                    let previous_version = match &user {
+                        Yaml::Mapping(map) => map
+                            .get(Yaml::String("version".into()))
+                            .and_then(Yaml::as_u64)
+                            .unwrap_or(0) as u32,
+                        _ => 0,
+                    };
+                    match Config::from_yaml(user) {
+                        Ok(mut config) => {
+                            if config.apply_migrations(previous_version) {
+                                log::info!(
+                                    "Migrated scrollback default from {} to {}",
+                                    LEGACY_SCROLLBACK_DEFAULT,
+                                    SCROLLBACK_DEFAULT
+                                );
+                                store.dirty = true;
+                            }
+                            store.config = config;
+                        }
+                        Err(err) => {
+                            store.load_error = Some(format!(
+                                "Could not parse {}: {err}. Using defaults; the original file was kept.",
+                                store.path.display()
+                            ));
+                            log::error!("{}", store.load_error.as_deref().unwrap_or(""));
+                        }
                     }
-                },
+                }
                 Err(err) => {
                     store.load_error = Some(format!(
                         "Could not parse {}: {err}. Using defaults; the original file was kept.",
@@ -673,7 +712,7 @@ mod tests {
     fn defaults_include_core_and_plugin_settings() {
         let config = Config::from_yaml(Yaml::Null).unwrap();
         assert_eq!(config.terminal.font_size, 14.0);
-        assert_eq!(config.terminal.scrollback_lines, 25000);
+        assert_eq!(config.terminal.scrollback_lines, 10000);
         assert!(config.recover_tabs);
         assert!(config.hotkeys.get("close-tab").iter().any(|x| x == "Ctrl-Shift-W"));
         assert!(!config.hotkeys.get("paste").is_empty());
@@ -703,6 +742,35 @@ mod tests {
         let text = serde_yaml::to_string(&value).unwrap();
         assert!(!text.contains("nonStructural"));
         assert!(text.contains("b: 1"));
+    }
+
+    #[test]
+    fn migrates_legacy_scrollback_default_on_load() {
+        let dir = std::env::temp_dir().join(format!("tabir-migration-v1-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.yaml");
+        fs::write(&path, "version: 1\nterminal:\n  scrollbackLines: 25000\n").unwrap();
+
+        let store = ConfigStore::load(path);
+        assert_eq!(store.config.terminal.scrollback_lines, SCROLLBACK_DEFAULT);
+        assert_eq!(store.config.version, CONFIG_VERSION);
+        assert!(store.dirty);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn preserves_scrollback_after_migration_version() {
+        let dir = std::env::temp_dir().join(format!("tabir-migration-v2-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.yaml");
+        fs::write(&path, "version: 2\nterminal:\n  scrollbackLines: 25000\n").unwrap();
+
+        let store = ConfigStore::load(path);
+        assert_eq!(store.config.terminal.scrollback_lines, 25_000);
+        assert!(!store.dirty);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -33,7 +33,7 @@ terminal:
     wholeWord: false
     caseSensitive: false
   detectProgress: true
-  scrollbackLines: 25000
+  scrollbackLines: 10000
   drawBoldTextInBrightColors: true
   sixel: true
   minimumContrastRatio: 4

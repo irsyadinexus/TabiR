@@ -70,8 +70,21 @@ fn run_app(
     cli: app::CliOptions,
     config_path: PathBuf,
 ) -> eframe::Result<()> {
+    // wgpu defaults to MemoryHints::Performance, which reserves large staging
+    // and suballocation chunks. TabiR is not GPU-bound; prefer a smaller
+    // device memory footprint, especially on Windows/DX12.
+    let mut wgpu_options = eframe::egui_wgpu::WgpuConfiguration::default();
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut wgpu_options.wgpu_setup {
+        let make_descriptor = setup.device_descriptor.clone();
+        setup.device_descriptor = std::sync::Arc::new(move |adapter| {
+            let mut descriptor = make_descriptor(adapter);
+            descriptor.memory_hints = eframe::egui_wgpu::wgpu::MemoryHints::MemoryUsage;
+            descriptor
+        });
+    }
     let options = eframe::NativeOptions {
         renderer,
+        wgpu_options,
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1100.0, 700.0])
             .with_min_inner_size([480.0, 280.0])
