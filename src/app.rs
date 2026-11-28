@@ -28,10 +28,39 @@ use crate::ui::tabs::{
     clone_layout, local_profile_with_cwd, Pane, PaneEvent, PaneLayout, SplitAxis, Tab,
 };
 use crate::ui::terminal_view::{self, PaneUiContext, TerminalUiAction};
-use crate::ui::theme::{self, UiTheme};
+use crate::ui::theme::{self, UiTheme, WideFonts};
 
 // ---------------------------------------------------------------------------
 // Command line
+
+fn locale_wide_fonts(locale: &str) -> WideFonts {
+    if matches!(
+        locale.split(['-', '_']).next().unwrap_or_default(),
+        "zh" | "ja" | "ko"
+    ) {
+        WideFonts::Cjk
+    } else {
+        WideFonts::None
+    }
+}
+
+fn config_wide_fonts(config: &Config) -> WideFonts {
+    let mut fonts = WideFonts::None;
+    for name in config
+        .profiles
+        .iter()
+        .map(|profile| profile.name.as_str())
+        .chain(config.groups.iter().map(|group| group.name.as_str()))
+    {
+        for c in name.chars() {
+            fonts = fonts.union(theme::wide_fonts_for(c));
+            if fonts == WideFonts::All {
+                return fonts;
+            }
+        }
+    }
+    fonts
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct CliOptions {
@@ -305,6 +334,7 @@ pub struct TabirApp {
     needs_hotkeys: bool,
     needs_palette: bool,
     needs_fonts: bool,
+    wide_fonts: WideFonts,
     config_changed_at: Option<Instant>,
     last_save: Instant,
     recovery_dirty: bool,
@@ -334,11 +364,12 @@ impl TabirApp {
             .map(Path::to_path_buf)
             .unwrap_or_else(|| PathBuf::from("."));
         let _ = std::fs::create_dir_all(&config_dir);
-        theme::install_fonts(&cc.egui_ctx, &config.config.terminal.font);
-        let theme = theme::theme_for(&config.config);
-        theme::apply(&cc.egui_ctx, &config.config, 1.0);
         let language = crate::core::i18n::detect_locale(config.config.language.as_deref());
         crate::core::i18n::set_locale(&language);
+        let wide_fonts = locale_wide_fonts(&language).union(config_wide_fonts(&config.config));
+        theme::install_fonts(&cc.egui_ctx, &config.config.terminal.font, wide_fonts);
+        let theme = theme::theme_for(&config.config);
+        theme::apply(&cc.egui_ctx, &config.config, 1.0);
         log::info!("discovering profiles and serial ports");
         let profiles = ProfilesService::new(&config.config);
         let plugin_host = PluginHost::new(&config_dir, &config.config);
@@ -389,6 +420,7 @@ impl TabirApp {
             needs_hotkeys: true,
             needs_palette: false,
             needs_fonts: false,
+            wide_fonts,
             config_changed_at: None,
             last_save: Instant::now(),
             recovery_dirty: false,
@@ -806,6 +838,7 @@ impl TabirApp {
                 self.toasts.retain(|toast| toast.osc_id.as_deref() != Some(id.as_str()));
             }
             PaneEvent::LinkHover(_) => {}
+            PaneEvent::WideFonts(fonts) => self.request_wide_fonts(fonts),
             PaneEvent::Closed(_) => {
                 if let Some(index) = self.tab_index_by_id(tab_id) {
                     self.tabs[index].has_activity = true;
@@ -832,9 +865,17 @@ impl TabirApp {
         }
     }
 
+    fn request_wide_fonts(&mut self, fonts: WideFonts) {
+        let merged = self.wide_fonts.union(fonts);
+        if merged != self.wide_fonts {
+            self.wide_fonts = merged;
+            self.needs_fonts = true;
+        }
+    }
+
     fn apply_pending_config(&mut self, ctx: &egui::Context) {
         if self.needs_fonts {
-            theme::install_fonts(ctx, &self.config.config.terminal.font);
+            theme::install_fonts(ctx, &self.config.config.terminal.font, self.wide_fonts);
             self.needs_fonts = false;
         }
         if self.needs_theme {
@@ -1142,6 +1183,7 @@ impl TabirApp {
                         };
                     }
                 }
+                TerminalUiAction::NeedsWideFonts(fonts) => self.request_wide_fonts(fonts),
                 TerminalUiAction::ToggleSearch => {
                     ctx.request_repaint();
                 }
@@ -1198,6 +1240,7 @@ impl TabirApp {
         if actions.language_changed {
             let language = i18n::detect_locale(self.config.config.language.as_deref());
             i18n::set_locale(&language);
+            self.request_wide_fonts(locale_wide_fonts(&language));
         }
         if actions.theme_changed {
             self.needs_theme = true;

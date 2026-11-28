@@ -17,7 +17,75 @@ pub struct UiTheme {
     pub selection: Color32,
 }
 
-pub fn install_fonts(ctx: &Context, requested_family: &str) {
+/// Deferred Windows font tiers. Keeping them separate avoids loading the
+/// large CJK face just because a TUI emitted a symbol or emoji.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WideFonts {
+    #[default]
+    None,
+    Emoji,
+    Cjk,
+    All,
+}
+
+impl WideFonts {
+    pub fn is_empty(self) -> bool {
+        matches!(self, Self::None)
+    }
+
+    pub fn includes_emoji(self) -> bool {
+        matches!(self, Self::Emoji | Self::All)
+    }
+
+    pub fn includes_cjk(self) -> bool {
+        matches!(self, Self::Cjk | Self::All)
+    }
+
+    pub fn contains(self, other: Self) -> bool {
+        match other {
+            Self::None => true,
+            Self::Emoji => self.includes_emoji(),
+            Self::Cjk => self.includes_cjk(),
+            Self::All => self == Self::All,
+        }
+    }
+
+    pub fn union(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::None, other) => other,
+            (this, Self::None) => this,
+            (this, other) if this == other => this,
+            _ => Self::All,
+        }
+    }
+}
+
+/// Which deferred font tier covers a glyph, if any.
+pub fn wide_fonts_for(c: char) -> WideFonts {
+    let value = c as u32;
+    if matches!(
+        value,
+        0x1100..=0x11FF
+            | 0x2E80..=0x303F
+            | 0x3040..=0x33FF
+            | 0x3400..=0x4DBF
+            | 0x4E00..=0x9FFF
+            | 0xA000..=0xA4CF
+            | 0xAC00..=0xD7AF
+            | 0xF900..=0xFAFF
+            | 0xFE30..=0xFE4F
+            | 0xFF00..=0xFFEF
+            | 0x20000..=0x2FA1F
+    ) {
+        WideFonts::Cjk
+    } else if matches!(value, 0x2600..=0x27BF | 0x1F000..=0x1FAFF) {
+        WideFonts::Emoji
+    } else {
+        WideFonts::None
+    }
+}
+
+pub fn install_fonts(ctx: &Context, requested_family: &str, wide_fonts: WideFonts) {
     let mut fonts = FontDefinitions::default();
     fonts.font_data.insert(
         "JetBrainsMonoNF".into(),
@@ -38,7 +106,7 @@ pub fn install_fonts(ctx: &Context, requested_family: &str) {
             }
         }
     }
-    install_windows_fonts(&mut fonts);
+    install_windows_fonts(&mut fonts, wide_fonts);
     ctx.set_fonts(fonts);
 }
 
@@ -46,11 +114,11 @@ pub fn install_fonts(ctx: &Context, requested_family: &str) {
 ///
 /// egui ships with Ubuntu Light for its proportional family, which makes the
 /// toolbar and settings look like a Linux/GTK application on Windows. Segoe UI
-/// is the Windows system UI font; the symbol, emoji and CJK font files are
-/// only used as fallbacks for glyphs the terminal/UI font does not contain.
-fn install_windows_fonts(fonts: &mut FontDefinitions) {
+/// is the Windows system UI font. Symbol/emoji and CJK fallbacks are loaded
+/// as separate tiers only when the terminal/UI actually needs them.
+fn install_windows_fonts(fonts: &mut FontDefinitions, wide_fonts: WideFonts) {
     #[cfg(not(target_os = "windows"))]
-    let _ = fonts;
+    let _ = (fonts, wide_fonts);
 
     #[cfg(target_os = "windows")]
     {
@@ -85,14 +153,23 @@ fn install_windows_fonts(fonts: &mut FontDefinitions) {
             &[FontFamily::Proportional],
             true,
         );
-        for (name, file) in [
-            ("WindowsSegoeUISymbol", "seguisym.ttf"),
-            ("WindowsSegoeUIEmoji", "seguiemj.ttf"),
-            ("WindowsYaHei", "msyh.ttc"),
-        ] {
+        if wide_fonts.includes_emoji() {
+            for (name, file) in [
+                ("WindowsSegoeUISymbol", "seguisym.ttf"),
+                ("WindowsSegoeUIEmoji", "seguiemj.ttf"),
+            ] {
+                add(
+                    name,
+                    file,
+                    &[FontFamily::Proportional, FontFamily::Monospace],
+                    false,
+                );
+            }
+        }
+        if wide_fonts.includes_cjk() {
             add(
-                name,
-                file,
+                "WindowsYaHei",
+                "msyh.ttc",
                 &[FontFamily::Proportional, FontFamily::Monospace],
                 false,
             );

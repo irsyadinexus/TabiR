@@ -13,6 +13,7 @@ use crate::core::config::Config;
 use crate::core::profiles::{Profile, TypedOptions};
 use crate::terminal::screen::{ScreenEvent, TerminalScreen};
 use crate::terminal::session::{SessionEvent, SessionHandle, SessionKind};
+use crate::ui::theme::WideFonts;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SplitAxis {
@@ -165,6 +166,7 @@ pub enum PaneEvent {
     Progress,
     Closed(Option<i32>),
     LinkHover(Option<String>),
+    WideFonts(WideFonts),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -191,6 +193,7 @@ pub struct Pane {
     pub status: PaneStatus,
     pub close_reported: bool,
     pub mouse_button: u8,
+    wide_fonts_reported: WideFonts,
 }
 
 impl Pane {
@@ -227,6 +230,7 @@ impl Pane {
             status: PaneStatus::Connecting,
             close_reported: false,
             mouse_button: 3,
+            wide_fonts_reported: WideFonts::None,
         };
         pane.start_session(config, inherited_cwd);
         pane
@@ -309,6 +313,11 @@ impl Pane {
         let (output, session_events) = session.poll_output();
         if !output.is_empty() {
             self.last_output = Instant::now();
+            let wide_fonts = output_wide_fonts(&output);
+            if !wide_fonts.is_empty() && !self.wide_fonts_reported.contains(wide_fonts) {
+                self.wide_fonts_reported = self.wide_fonts_reported.union(wide_fonts);
+                events.push(PaneEvent::WideFonts(wide_fonts));
+            }
             for event in self.screen.feed(&output) {
                 self.handle_screen_event(event, &mut events);
             }
@@ -639,6 +648,31 @@ pub fn clone_layout(layout: &PaneLayout, mapping: &std::collections::HashMap<u64
     }
 }
 
+/// Cheap UTF-8 lead-byte classification for the deferred font tiers.
+///
+/// Three-byte sequences in this range cover CJK, kana, and Hangul. Four-byte
+/// sequences starting `F0 A0..AF` are CJK extensions; other `F0` sequences are
+/// usually supplementary-plane emoji. Split sequences are refined by the
+/// visible-cell classifier, so a missed tier is picked up on the next frame.
+fn output_wide_fonts(data: &[u8]) -> WideFonts {
+    let mut result = WideFonts::None;
+    for (index, byte) in data.iter().enumerate() {
+        let found = match *byte {
+            0xE3..=0xED => WideFonts::Cjk,
+            0xF0 => match data.get(index + 1) {
+                Some(next) if (0xA0..=0xAF).contains(next) => WideFonts::Cjk,
+                _ => WideFonts::Emoji,
+            },
+            _ => continue,
+        };
+        result = result.union(found);
+        if result == WideFonts::All {
+            break;
+        }
+    }
+    result
+}
+
 pub fn behavior_on_session_end(profile: &Profile) -> &str {
     profile.behavior_on_session_end.as_deref().unwrap_or("auto")
 }
@@ -675,6 +709,18 @@ mod tests {
         assert!(layout.remove(2));
         assert_eq!(layout.leaves(), vec![1]);
         assert!(!layout.remove(1));
+    }
+
+    #[test]
+    fn output_wide_font_detection_splits_cjk_and_emoji() {
+        assert_eq!(output_wide_fonts(b"plain ASCII"), WideFonts::None);
+        assert_eq!(output_wide_fonts("\u{2500}\u{2192}".as_bytes()), WideFonts::None);
+        assert_eq!(output_wide_fonts("\u{e0b0}".as_bytes()), WideFonts::None);
+        assert_eq!(output_wide_fonts("中".as_bytes()), WideFonts::Cjk);
+        assert_eq!(output_wide_fonts("あ".as_bytes()), WideFonts::Cjk);
+        assert_eq!(output_wide_fonts("한".as_bytes()), WideFonts::Cjk);
+        assert_eq!(output_wide_fonts("😀".as_bytes()), WideFonts::Emoji);
+        assert_eq!(output_wide_fonts("中😀".as_bytes()), WideFonts::All);
     }
 
     #[test]

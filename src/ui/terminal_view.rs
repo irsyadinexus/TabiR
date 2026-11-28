@@ -14,7 +14,7 @@ use crate::terminal::input::{
     self, encode_mouse, normalize_paste, MouseAction,
 };
 use crate::ui::tabs::{Pane, SplitAxis};
-use crate::ui::theme::{self, UiTheme};
+use crate::ui::theme::{self, UiTheme, WideFonts};
 
 #[derive(Debug, Clone)]
 pub enum TerminalUiAction {
@@ -30,6 +30,7 @@ pub enum TerminalUiAction {
     Maximize,
     ToggleSearch,
     Scroll,
+    NeedsWideFonts(WideFonts),
 }
 
 pub struct PaneUiContext<'a> {
@@ -243,7 +244,7 @@ pub fn draw_pane(
         pane.screen.update_search(false);
     }
 
-    render_grid(ui, &painter, inner_rect, pane, ctx, cell_w, cell_h, rows, columns);
+    render_grid(ui, &painter, inner_rect, pane, ctx, cell_w, cell_h, rows, columns, actions);
     render_scrollbar(
         ui,
         rect,
@@ -541,6 +542,7 @@ fn render_grid(
     cell_h: f32,
     rows: usize,
     columns: usize,
+    actions: &mut Vec<(u64, TerminalUiAction)>,
 ) {
     let palette = pane.screen.palette().clone();
     let default_bg = palette.background;
@@ -571,6 +573,7 @@ fn render_grid(
     let mut runs: Vec<TextRun> = Vec::new();
     let mut row_runs: Vec<usize> = Vec::new();
     let mut previous_row = usize::MAX;
+    let mut wide_fonts_needed = WideFonts::None;
 
     for indexed in display_iter {
         let Some(viewport) = point_to_viewport(display_offset, indexed.point) else {
@@ -585,6 +588,7 @@ fn render_grid(
             previous_row = row;
         }
         let cell = indexed.cell;
+        wide_fonts_needed = wide_fonts_needed.union(theme::wide_fonts_for(cell.c));
         let point = indexed.point;
         let mut fg = resolve_color(&cell.fg, &palette, default_fg, false);
         let mut bg = resolve_color(&cell.bg, &palette, default_bg, true);
@@ -686,6 +690,9 @@ fn render_grid(
         });
     }
     flush_runs(painter, &mut runs, &mut row_runs, rect, cell_w, cell_h, ctx.font.clone(), ctx);
+    if !wide_fonts_needed.is_empty() {
+        actions.push((pane.id, TerminalUiAction::NeedsWideFonts(wide_fonts_needed)));
+    }
 
     // Cursor.
     let focused_blink = ctx.focused && ctx.config.terminal.cursor_blink;
@@ -1296,5 +1303,17 @@ mod tests {
         assert_eq!(selection_column_at(rect, Pos2::new(44.9, 5.0), 10.0, 10), 4);
         assert_eq!(selection_column_at(rect, Pos2::new(45.0, 5.0), 10.0, 10), 4);
         assert_eq!(selection_column_at(rect, Pos2::new(45.1, 5.0), 10.0, 10), 5);
+    }
+
+    #[test]
+    fn wide_font_detection_splits_cjk_and_emoji() {
+        assert_eq!(theme::wide_fonts_for('A'), WideFonts::None);
+        assert_eq!(theme::wide_fonts_for('─'), WideFonts::None);
+        assert_eq!(theme::wide_fonts_for('→'), WideFonts::None);
+        assert_eq!(theme::wide_fonts_for('\u{e0b0}'), WideFonts::None);
+        assert_eq!(theme::wide_fonts_for('中'), WideFonts::Cjk);
+        assert_eq!(theme::wide_fonts_for('あ'), WideFonts::Cjk);
+        assert_eq!(theme::wide_fonts_for('한'), WideFonts::Cjk);
+        assert_eq!(theme::wide_fonts_for('😀'), WideFonts::Emoji);
     }
 }
