@@ -30,6 +30,15 @@ it can be installed alongside Tabby without sharing state.
 - Gettext locale loading, with translated settings navigation and shell
   labels. English is the fallback.
 
+## Downloads
+
+Use the [latest release](https://github.com/irsyadinexus/TabiR/releases/latest):
+
+- **Windows x64**: `TabiR-x64-windows.zip` — contains `TabiR-x64.exe` and the
+  runtime assets.
+- **macOS Apple Silicon**: `TabiR-arm64.app.zip` — contains the unsigned
+  `TabiR.app` bundle.
+
 ## Build
 
 ```sh
@@ -59,7 +68,7 @@ rustup target add aarch64-apple-darwin
 ```
 
 The script builds `aarch64-apple-darwin`, creates `dist/TabiR.app`, and
-packages it as `dist/TabiR-arm64-macos.zip`. The app bundle is unsigned;
+packages it as `dist/TabiR-arm64.app.zip`. The app bundle is unsigned;
 sign and notarize it separately for distribution. On first launch, Gatekeeper
 may require Control-clicking the app and choosing **Open**.
 

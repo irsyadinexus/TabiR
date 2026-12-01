@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 
 TARGET=aarch64-apple-darwin
 APP=dist/TabiR.app
-ZIP=dist/TabiR-arm64-macos.zip
+ZIP=dist/TabiR-arm64.app.zip
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
     echo "error: the macOS build must run on macOS" >&2

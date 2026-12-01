@@ -80,7 +80,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: TabiR-arm64-macos
-          path: dist/TabiR-arm64-macos.zip
+          path: dist/TabiR-arm64.app.zip
           if-no-files-found: error
 
   publish:
