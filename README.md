@@ -60,15 +60,16 @@ The script writes `dist/TabiR-x64.exe`.
 
 ### macOS Apple Silicon
 
-Build on macOS with Xcode Command Line Tools and Rust installed:
+Build on macOS 26 or later with Xcode Command Line Tools and Rust installed:
 
 ```sh
 rustup target add aarch64-apple-darwin
 ./scripts/build-macos-arm64.sh
 ```
 
-The script builds `aarch64-apple-darwin`, creates `dist/TabiR.app`, and
-packages it as `dist/TabiR-arm64.app.zip`. The app bundle is unsigned;
+The script builds `aarch64-apple-darwin` with a macOS 26.0 deployment
+target, creates `dist/TabiR.app`, and packages it as
+`dist/TabiR-arm64.app.zip`. The app bundle is unsigned;
 sign and notarize it separately for distribution. On first launch, Gatekeeper
 may require Control-clicking the app and choosing **Open**.
 

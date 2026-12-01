@@ -10,9 +10,15 @@ cd "$(dirname "$0")/.."
 TARGET=aarch64-apple-darwin
 APP=dist/TabiR.app
 ZIP=dist/TabiR-arm64.app.zip
+export MACOSX_DEPLOYMENT_TARGET=26.0
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
     echo "error: the macOS build must run on macOS" >&2
+    exit 1
+fi
+
+if (( $(sw_vers -productVersion | cut -d. -f1) < 26 )); then
+    echo "error: the macOS build requires macOS 26 or later" >&2
     exit 1
 fi
 
