@@ -39,6 +39,16 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/assets"
 cp "target/$TARGET/release/tabir" "$APP/Contents/MacOS/tabir"
 cp assets/macos/Info.plist "$APP/Contents/Info.plist"
 sed -i '' "s/__VERSION__/$version/g" "$APP/Contents/Info.plist"
+iconset="$(mktemp -d)/TabiR.iconset"
+mkdir -p "$iconset"
+for size in 16 32 128 256 512; do
+    sips -z "$size" "$size" assets/icon.png \
+        --out "$iconset/icon_${size}x${size}.png" >/dev/null
+    sips -z "$((size * 2))" "$((size * 2))" assets/icon.png \
+        --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$iconset" -o "$APP/Contents/Resources/icon.icns"
+rm -rf "$(dirname "$iconset")"
 cp -R assets/. "$APP/Contents/Resources/assets/"
 cp README.md LICENSE "$APP/Contents/Resources/"
 chmod +x "$APP/Contents/MacOS/tabir"

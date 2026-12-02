@@ -55,4 +55,59 @@ fn main() {
         writeln!(file, "    ({literal}, include_str!({path_literal})),").unwrap();
     }
     writeln!(file, "];").unwrap();
+    embed_windows_icon();
+}
+
+fn embed_windows_icon() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+
+    let manifest = std::env::var("CARGO_MANIFEST_DIR").unwrap();
+    let icon = Path::new(&manifest).join("assets/icon.ico");
+    println!("cargo:rerun-if-changed={}", icon.display());
+    if !icon.is_file() {
+        panic!("missing assets/icon.ico");
+    }
+
+    let out = std::env::var("OUT_DIR").unwrap();
+    let out = Path::new(&out);
+    let rc = out.join("tabir_icon.rc");
+    let icon_path = icon.to_string_lossy().replace('\\', "/");
+    fs::write(&rc, format!("IDI_ICON1 ICON \"{icon_path}\"\n")).unwrap();
+
+    let arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_else(|_| "x86_64".into());
+    let mut candidates = Vec::new();
+    if let Ok(value) = std::env::var("WINDRES") {
+        if !value.is_empty() {
+            candidates.push(value);
+        }
+    }
+    candidates.push(format!("{arch}-w64-mingw32-windres"));
+    candidates.push("windres".into());
+    let windres = candidates
+        .into_iter()
+        .find(|candidate| {
+            std::process::Command::new(candidate)
+                .arg("--version")
+                .output()
+                .is_ok()
+        })
+        .unwrap_or_else(|| {
+            panic!("could not find windres; install MinGW-w64 or set WINDRES")
+        });
+
+    let object = out.join("tabir_icon.o");
+    let status = std::process::Command::new(&windres)
+        .args(["--input-format=rc", "--output-format=coff"])
+        .arg("-i")
+        .arg(&rc)
+        .arg("-o")
+        .arg(&object)
+        .status()
+        .unwrap_or_else(|error| panic!("could not run {windres}: {error}"));
+    if !status.success() {
+        panic!("{windres} failed while compiling the application icon");
+    }
+    println!("cargo:rustc-link-arg={}", object.display());
 }
