@@ -73,6 +73,13 @@ target, creates `dist/TabiR.app`, and packages it as
 sign and notarize it separately for distribution. On first launch, Gatekeeper
 may require Control-clicking the app and choosing **Open**.
 
+After installing the unsigned app in `/Applications`, remove its quarantine
+attribute:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/TabiR.app
+```
+
 Release builds use the Windows GUI subsystem, so no console window is opened.
 Windows uses the wgpu/DX12 renderer with an OpenGL fallback; this avoids the
 blank window that native OpenGL produces in some remote sessions and virtual
