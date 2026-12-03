@@ -25,10 +25,10 @@ jobs:
         with:
           targets: x86_64-pc-windows-gnu
 
-      - name: Install MinGW-w64 and zip
+      - name: Install MinGW-w64, NSIS and zip
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mingw-w64 zip
+          sudo apt-get install -y --no-install-recommends mingw-w64 nsis zip
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
@@ -41,19 +41,19 @@ jobs:
       - name: Package release
         run: |
           set -euo pipefail
-          stage=dist/TabiR-x64
-          rm -rf "$stage"
-          mkdir -p "$stage"
-          cp dist/TabiR-x64.exe "$stage/"
-          cp -r dist/assets "$stage/assets"
-          cp README.md LICENSE "$stage/"
+          test -x dist/TabiR-x64/TabiR-x64.exe
           (cd dist && zip -r -9 TabiR-x64-windows.zip TabiR-x64)
+
+      - name: Build Windows installer
+        run: ./scripts/build-windows-installer.sh
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v7
         with:
           name: TabiR-x64-windows
-          path: dist/TabiR-x64-windows.zip
+          path: |
+            dist/TabiR-x64-windows.zip
+            dist/TabiR-x64-setup.exe
           if-no-files-found: error
 
   macos-arm64:
@@ -103,6 +103,8 @@ jobs:
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v3
         with:
-          files: release-assets/*.zip
+          files: |
+            release-assets/*.zip
+            release-assets/*.exe
           generate_release_notes: true
           fail_on_unmatched_files: true

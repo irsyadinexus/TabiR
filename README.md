@@ -34,8 +34,11 @@ it can be installed alongside Tabby without sharing state.
 
 Use the [latest release](https://github.com/irsyadinexus/TabiR/releases/latest):
 
-- **Windows x64**: `TabiR-x64-windows.zip` — contains `TabiR-x64.exe` and the
-  runtime assets.
+- **Windows x64 installer**: `TabiR-x64-setup.exe` — installs under
+  `C:\Program Files\TabiR`, adds Start Menu entries, optionally adds a desktop
+  shortcut, and registers an uninstaller.
+- **Windows x64 portable**: `TabiR-x64-windows.zip` — contains
+  `TabiR-x64.exe` and the runtime assets.
 - **macOS Apple Silicon**: `TabiR-arm64.app.zip` — contains the unsigned
   `TabiR.app` bundle.
 
@@ -56,7 +59,16 @@ rustup target add x86_64-pc-windows-gnu
 ./scripts/build-windows-x64.sh
 ```
 
-The script writes `dist/TabiR-x64.exe`.
+The script writes `dist/TabiR-x64.exe` and stages the complete app in
+`dist/TabiR-x64/`. To build the installer (requires NSIS 3 and `makensis`):
+
+```sh
+./scripts/build-windows-installer.sh
+```
+
+The installer defaults to `C:\Program Files\TabiR`, creates all-users Start
+Menu entries and an optional desktop shortcut, and registers an uninstaller
+in Windows Settings. It writes `dist/TabiR-x64-setup.exe`.
 
 ### macOS Apple Silicon
 

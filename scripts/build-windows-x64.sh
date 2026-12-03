@@ -24,8 +24,15 @@ fi
 cargo build --release --target x86_64-pc-windows-gnu "$@"
 
 mkdir -p dist
-rm -f dist/tabby-x64.exe dist/tabby-x86_64.exe
+rm -f dist/tabby-x64.exe dist/tabby-x86_64.exe dist/TabiR-x64.exe
 cp target/x86_64-pc-windows-gnu/release/tabir.exe dist/TabiR-x64.exe
-rm -rf dist/assets
+
+# Keep the portable executable and also stage the complete app for the
+# NSIS installer and the portable ZIP.
+rm -rf dist/assets dist/TabiR-x64
 cp -r assets dist/
-echo "Built dist/TabiR-x64.exe"
+mkdir -p dist/TabiR-x64
+cp dist/TabiR-x64.exe dist/TabiR-x64/
+cp -r assets dist/TabiR-x64/assets
+cp README.md LICENSE dist/TabiR-x64/
+echo "Built dist/TabiR-x64.exe and staged dist/TabiR-x64/"
