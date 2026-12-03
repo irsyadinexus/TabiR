@@ -39,7 +39,9 @@ Use the [latest release](https://github.com/irsyadinexus/TabiR/releases/latest):
   shortcut, and registers an uninstaller.
 - **Windows x64 portable**: `TabiR-x64-windows.zip` — contains
   `TabiR-x64.exe` and the runtime assets.
-- **macOS Apple Silicon**: `TabiR-arm64.app.zip` — contains the unsigned
+- **macOS Apple Silicon DMG**: `TabiR-arm64.dmg` — open the disk image, drag
+  `TabiR.app` to **Applications**, then eject the image.
+- **macOS Apple Silicon app**: `TabiR-arm64.app.zip` — contains the unsigned
   `TabiR.app` bundle.
 
 ## Build
@@ -81,7 +83,8 @@ rustup target add aarch64-apple-darwin
 
 The script builds `aarch64-apple-darwin` with a macOS 26.0 deployment
 target, creates `dist/TabiR.app`, and packages it as
-`dist/TabiR-arm64.app.zip`. The app bundle is unsigned;
+`dist/TabiR-arm64.app.zip` and `dist/TabiR-arm64.dmg`. The DMG contains a
+drag-to-Applications link. The app bundle is unsigned;
 sign and notarize it separately for distribution. On first launch, Gatekeeper
 may require Control-clicking the app and choosing **Open**.
 

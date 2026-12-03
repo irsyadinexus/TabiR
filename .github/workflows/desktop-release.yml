@@ -80,7 +80,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: TabiR-arm64-macos
-          path: dist/TabiR-arm64.app.zip
+          path: |
+            dist/TabiR-arm64.app.zip
+            dist/TabiR-arm64.dmg
           if-no-files-found: error
 
   publish:
@@ -106,5 +108,6 @@ jobs:
           files: |
             release-assets/*.zip
             release-assets/*.exe
+            release-assets/*.dmg
           generate_release_notes: true
           fail_on_unmatched_files: true

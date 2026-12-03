@@ -10,6 +10,7 @@ cd "$(dirname "$0")/.."
 TARGET=aarch64-apple-darwin
 APP=dist/TabiR.app
 ZIP=dist/TabiR-arm64.app.zip
+DMG=dist/TabiR-arm64.dmg
 export MACOSX_DEPLOYMENT_TARGET=26.0
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
@@ -34,7 +35,7 @@ if [[ -z "$version" ]]; then
     exit 1
 fi
 
-rm -rf "$APP" "$ZIP"
+rm -rf "$APP" "$ZIP" "$DMG"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/assets"
 cp "target/$TARGET/release/tabir" "$APP/Contents/MacOS/tabir"
 cp assets/macos/Info.plist "$APP/Contents/Info.plist"
@@ -54,4 +55,30 @@ cp README.md LICENSE "$APP/Contents/Resources/"
 chmod +x "$APP/Contents/MacOS/tabir"
 
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+
+# A standard drag-to-install disk image: the app plus an Applications symlink.
+dmg_stage=$(mktemp -d)
+ditto "$APP" "$dmg_stage/TabiR.app"
+ln -s /Applications "$dmg_stage/Applications"
+printf '%s\n' \
+    "Drag TabiR.app to the Applications folder." \
+    "" \
+    "The app is unsigned. After copying it to /Applications, run:" \
+    "  xattr -dr com.apple.quarantine /Applications/TabiR.app" \
+    > "$dmg_stage/Installation.txt"
+hdiutil create -volname "TabiR" -srcfolder "$dmg_stage" -ov -format UDZO "$DMG"
+rm -rf "$dmg_stage"
+hdiutil verify "$DMG"
+
+# Verify the image mounts and contains the app and drag-to-Applications link.
+mountpoint=$(mktemp -d)
+hdiutil attach "$DMG" -readonly -nobrowse -mountpoint "$mountpoint" -quiet
+trap 'hdiutil detach "$mountpoint" -force -quiet >/dev/null 2>&1 || true; rm -rf "$mountpoint"' EXIT
+[[ -x "$mountpoint/TabiR.app/Contents/MacOS/tabir" ]]
+[[ -L "$mountpoint/Applications" ]]
+hdiutil detach "$mountpoint" -quiet
+rm -rf "$mountpoint"
+trap - EXIT
+
 echo "Built $ZIP"
+echo "Built $DMG"
