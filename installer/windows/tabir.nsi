@@ -19,7 +19,7 @@ SetCompressorDictSize 64
 !include "FileFunc.nsh"
 
 !ifndef VERSION
-  !define VERSION "0.1.0"
+  !define VERSION "0.1.1"
 !endif
 
 Var StartMenuFolder
