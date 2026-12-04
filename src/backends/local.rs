@@ -149,23 +149,20 @@ pub fn spawn(
         .as_deref()
         .map(expand_tilde)
         .or_else(|| inherited_cwd.map(|path| path.to_string_lossy().into_owned()));
-    let cwd = resolve_cwd(requested_cwd.as_deref());
+    let wsl_cd_path = wsl_cd_path(&command, requested_cwd.as_deref());
+    let cwd = if wsl_cd_path.is_some() {
+        None
+    } else {
+        resolve_cwd(requested_cwd.as_deref())
+    };
 
     let mut args = options.args.clone();
-    let mut wsl_cd = false;
-    if cwd.is_none() {
-        if let Some(path) = requested_cwd.as_deref() {
-            if is_wsl_command(&command) && path.starts_with('/') {
-                // OSC 7 reports Linux paths from WSL shells. They cannot be
-                // passed as a Windows process cwd, but wsl.exe accepts them
-                // through --cd.
-                args.push("--cd".into());
-                args.push(path.to_string());
-                wsl_cd = true;
-            }
-        }
-    }
-    if cwd.is_none() && !wsl_cd {
+    if let Some(path) = wsl_cd_path {
+        // OSC 7 reports Linux paths from WSL shells. They cannot be passed as
+        // a Windows process cwd, but wsl.exe accepts them through --cd.
+        args.push("--cd".into());
+        args.push(path.to_string());
+    } else if cwd.is_none() {
         args.extend(options.home_dir_args.iter().cloned());
     }
     inject_powershell_cwd_hook(&command, &mut args);
@@ -210,10 +207,17 @@ fn resolve_cwd(value: Option<&str>) -> Option<PathBuf> {
 }
 
 fn is_wsl_command(command: &str) -> bool {
-    Path::new(command)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name.eq_ignore_ascii_case("wsl.exe"))
+    let name = command
+        .trim()
+        .trim_matches('"')
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or("");
+    name.eq_ignore_ascii_case("wsl.exe")
+}
+
+fn wsl_cd_path<'a>(command: &str, requested: Option<&'a str>) -> Option<&'a str> {
+    requested.filter(|path| is_wsl_command(command) && path.starts_with('/'))
 }
 
 const POWERSHELL_CWD_HOOK: &str = r#"$global:__tabir_prompt = $function:prompt; function global:prompt { try { $p = (Get-Location).ProviderPath; if ($p) { $u = [Uri]::new($p); [Console]::Write([char]27 + ']7;' + $u.AbsoluteUri + [char]7) } } catch {}; if ($global:__tabir_prompt) { & $global:__tabir_prompt } }"#;
@@ -504,6 +508,19 @@ mod tests {
         add_wsl_prompt_hook(&mut env);
         assert!(env["PROMPT_COMMAND"].contains("]7;"));
         assert_eq!(env["WSLENV"], "PROMPT_COMMAND");
+    }
+
+    #[test]
+    fn wsl_paths_use_cd_instead_of_windows_cwd() {
+        assert_eq!(
+            wsl_cd_path(r"C:\Windows\System32\wsl.exe", Some("/home/me")),
+            Some("/home/me")
+        );
+        assert_eq!(
+            wsl_cd_path("wsl.exe", Some(r"C:\Users\me")),
+            None
+        );
+        assert_eq!(wsl_cd_path("cmd.exe", Some("/home/me")), None);
     }
 
     #[test]
