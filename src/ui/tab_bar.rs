@@ -94,8 +94,8 @@ pub fn show(
                                     .size()
                                     .x
                             })
-                            .min(max_width - 70.0);
-                        let width = (text_width + 78.0).clamp(112.0, max_width);
+                            .min(max_width - 72.0);
+                        let width = (text_width + 80.0).clamp(112.0, max_width);
                         let tab_height = (30.0 * config.appearance.spaciness).clamp(24.0, 50.0);
                         let (rect, response) = ui.allocate_exact_size(
                             Vec2::new(width, tab_height),
@@ -106,12 +106,47 @@ pub fn show(
                         let fill = if selected {
                             theme.tab_active
                         } else if hovered {
-                            theme.panel_light.gamma_multiply(0.9)
+                            theme::blend(theme.panel, theme.panel_light, 0.75)
                         } else {
-                            Color32::TRANSPARENT
+                            theme::blend(theme.panel, theme.panel_light, 0.30)
                         };
+                        let corner = CornerRadius::same(5);
+
+                        // Soft depth plus a colored halo make adjacent tabs
+                        // readable against the bar without adding a hard border.
+                        let glow_painter = ui.painter().with_clip_rect(rect.expand(14.0));
+                        let depth_alpha = if theme.dark { 135 } else { 38 };
+                        glow_painter.add(
+                            egui::epaint::Shadow {
+                                offset: [0, 2],
+                                blur: 7,
+                                spread: 1,
+                                color: Color32::from_black_alpha(depth_alpha),
+                            }
+                            .as_shape(rect, corner),
+                        );
+                        let glow_alpha = if selected {
+                            if theme.dark { 72 } else { 48 }
+                        } else if hovered {
+                            if theme.dark { 36 } else { 24 }
+                        } else if theme.dark {
+                            16
+                        } else {
+                            10
+                        };
+                        let glow_color = tab.color.unwrap_or(theme.accent);
+                        glow_painter.add(
+                            egui::epaint::Shadow {
+                                offset: [0, 0],
+                                blur: 11,
+                                spread: 1,
+                                color: with_alpha(glow_color, glow_alpha),
+                            }
+                            .as_shape(rect, corner),
+                        );
+
                         let painter = ui.painter_at(rect);
-                        painter.rect_filled(rect, CornerRadius::same(5), fill);
+                        painter.rect_filled(rect, corner, fill);
                         if selected {
                             painter.rect_filled(
                                 Rect::from_min_size(
@@ -173,8 +208,8 @@ pub fn show(
                             text_left += 12.0;
                         }
                         let close_rect = Rect::from_center_size(
-                            Pos2::new(rect.right() - 11.0, rect.center().y),
-                            Vec2::new(16.0, 16.0),
+                            Pos2::new(rect.right() - 12.0, rect.center().y),
+                            Vec2::new(18.0, 18.0),
                         );
                         let show_close = !config.terminal.hide_close_button
                             && (selected || hovered || config.appearance.flex_tabs);
@@ -187,7 +222,7 @@ pub fn show(
                         } else {
                             None
                         };
-                        let right = if show_close { 22.0 } else { 8.0 };
+                        let right = if show_close { 24.0 } else { 8.0 };
                         let text_rect = Rect::from_min_max(
                             Pos2::new(text_left, rect.top()),
                             Pos2::new(rect.right() - right, rect.bottom()),
@@ -246,7 +281,7 @@ pub fn show(
                             if close_hovered {
                                 painter.rect_filled(
                                     close_rect,
-                                    CornerRadius::same(3),
+                                    CornerRadius::same(4),
                                     theme.panel,
                                 );
                             }
@@ -254,7 +289,7 @@ pub fn show(
                                 close_rect.center(),
                                 Align2::CENTER_CENTER,
                                 "×",
-                                FontId::proportional(13.0),
+                                FontId::proportional(15.0),
                                 if close_hovered { theme.text } else { theme.muted },
                             );
                             if close.clicked() {
@@ -405,6 +440,10 @@ fn bar_icon_button(
     let color = if hovered { theme.text } else { theme.muted };
     draw(ui.painter(), rect, color);
     response.on_hover_text(tooltip).clicked()
+}
+
+fn with_alpha(color: Color32, alpha: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), alpha)
 }
 
 fn icon_badge(icon: &str) -> &'static str {
