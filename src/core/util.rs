@@ -224,6 +224,21 @@ pub fn format_bytes(bytes: u64) -> String {
     }
 }
 
+#[cfg(any(windows, test))]
+fn windows_path_from_osc7(path: &str) -> Option<PathBuf> {
+    // A drive-letter URL is a Windows path. A path without a drive is a Linux
+    // path reported by WSL; keep it absolute so the WSL launcher can pass it
+    // through --cd.
+    if path.len() >= 3
+        && path.as_bytes()[0] == b'/'
+        && path.as_bytes()[1].is_ascii_alphabetic()
+        && path.as_bytes()[2] == b':'
+    {
+        return Some(PathBuf::from(path[1..].replace('/', "\\")));
+    }
+    path.starts_with('/').then(|| PathBuf::from(path))
+}
+
 /// Convert an OSC 7 `file://` URL into a local path.
 pub fn cwd_from_osc7(value: &str) -> Option<PathBuf> {
     if let Ok(url) = url::Url::parse(value) {
@@ -244,17 +259,15 @@ pub fn cwd_from_osc7(value: &str) -> Option<PathBuf> {
                 }
             }
         }
-        if let Ok(path) = url.to_file_path() {
-            return Some(path);
-        }
-        // Windows drive letters: file:///C:/foo
         let path = percent_encoding::percent_decode_str(url.path())
             .decode_utf8_lossy()
             .into_owned();
         #[cfg(windows)]
-        {
-            let trimmed = path.trim_start_matches('/');
-            return Some(PathBuf::from(trimmed.replace('/', "\\")));
+        if let Some(path) = windows_path_from_osc7(&path) {
+            return Some(path);
+        }
+        if let Ok(path) = url.to_file_path() {
+            return Some(path);
         }
         #[cfg(not(windows))]
         {
@@ -383,6 +396,19 @@ mod tests {
         assert_eq!(substitute_env("${HOME}/x", &env), "/home/user/x");
         assert_eq!(substitute_env("%A%-x", &env), "1-x");
         assert_eq!(substitute_env("no vars", &env), "no vars");
+    }
+
+    #[test]
+    fn windows_osc7_paths_keep_drives_and_wsl_roots() {
+        assert_eq!(
+            windows_path_from_osc7("/C:/Users/me"),
+            Some(PathBuf::from(r"C:\Users\me"))
+        );
+        assert_eq!(
+            windows_path_from_osc7("/home/me"),
+            Some(PathBuf::from("/home/me"))
+        );
+        assert_eq!(windows_path_from_osc7("relative/path"), None);
     }
 
     #[test]
