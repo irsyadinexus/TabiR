@@ -276,6 +276,8 @@ struct RecoveredTab {
 #[derive(Serialize, Deserialize)]
 struct RecoveredPane {
     id: u64,
+    #[serde(default)]
+    cwd: Option<PathBuf>,
     profile: Profile,
 }
 
@@ -3402,6 +3404,7 @@ impl TabirApp {
                 .iter()
                 .map(|pane| RecoveredPane {
                     id: pane.id,
+                    cwd: pane.current_cwd(),
                     profile: pane.profile.clone(),
                 })
                 .collect();
@@ -3465,13 +3468,14 @@ impl TabirApp {
                 let new_id = self.next_pane_id;
                 self.next_pane_id += 1;
                 mapping.insert(pane.id, new_id);
+                let cwd = pane.cwd;
                 panes.push(Pane::new(
                     new_id,
                     pane.profile,
                     &self.config.config,
                     self.terminal_size.0,
                     self.terminal_size.1,
-                    None,
+                    cwd.as_deref(),
                 ));
             }
             if panes.is_empty() {
