@@ -791,17 +791,12 @@ impl TabirApp {
         match event {
             PaneEvent::TitleChanged { initial } => {
                 if !active && !initial {
-                    if let Some(index) = self.tab_index_by_id(tab_id) {
-                        self.tabs[index].has_activity = true;
-                    }
                 }
                 self.mark_recovery_dirty();
             }
             PaneEvent::Progress => {
                 if !active {
-                    if let Some(index) = self.tab_index_by_id(tab_id) {
-                        self.tabs[index].has_activity = true;
-                    }
+                    self.mark_tab_activity(tab_id);
                 }
                 self.mark_recovery_dirty();
             }
@@ -810,9 +805,7 @@ impl TabirApp {
             }
             PaneEvent::Bell => {
                 if !active {
-                    if let Some(index) = self.tab_index_by_id(tab_id) {
-                        self.tabs[index].has_activity = true;
-                    }
+                    self.mark_tab_activity(tab_id);
                 }
                 match self.config.config.terminal.bell.as_str() {
                     "audio" => platform::ring_bell(),
@@ -847,10 +840,8 @@ impl TabirApp {
                     if self.config.config.terminal.desktop_notifications {
                         platform::notify(&title, &notification.body);
                     }
-                    if let Some(index) = self.tab_index_by_id(tab_id) {
-                        if !active {
-                            self.tabs[index].has_activity = true;
-                        }
+                    if !active {
+                        self.mark_tab_activity(tab_id);
                     }
                 }
             }
@@ -860,8 +851,8 @@ impl TabirApp {
             PaneEvent::LinkHover(_) => {}
             PaneEvent::WideFonts(fonts) => self.request_wide_fonts(fonts),
             PaneEvent::Closed(_) => {
+                self.mark_tab_activity(tab_id);
                 if let Some(index) = self.tab_index_by_id(tab_id) {
-                    self.tabs[index].has_activity = true;
                     let behavior = self.tabs[index]
                         .pane(pane_id)
                         .map(|pane| {
@@ -1150,6 +1141,7 @@ impl TabirApp {
                         if let Some(tab) = self.tabs.get_mut(index) {
                             tab.active_pane = pane_id;
                             tab.has_activity = false;
+                            tab.ever_active = true;
                         }
                         self.active_tab = index;
                         self.terminal_focused = true;
@@ -2228,6 +2220,14 @@ impl TabirApp {
         }
     }
 
+    fn mark_tab_activity(&mut self, tab_id: u64) {
+        if let Some(index) = self.tab_index_by_id(tab_id) {
+            if self.tabs[index].ever_active {
+                self.tabs[index].has_activity = true;
+            }
+        }
+    }
+
     fn set_active_tab(&mut self, index: usize) {
         if index >= self.tabs.len() {
             return;
@@ -2237,6 +2237,7 @@ impl TabirApp {
         }
         self.active_tab = index;
         self.tabs[index].has_activity = false;
+        self.tabs[index].ever_active = true;
         for tab in &mut self.tabs {
             tab.has_activity = false;
         }
@@ -3537,11 +3538,15 @@ impl TabirApp {
                 .as_deref()
                 .and_then(schemes::parse_color);
             tab.active_pane = active;
+            tab.ever_active = false;
             self.tabs.push(tab);
             restored += 1;
         }
         if restored > 0 {
             self.active_tab = 0;
+            if let Some(tab) = self.tabs.get_mut(0) {
+                tab.ever_active = true;
+            }
             self.terminal_focused = true;
             true
         } else {
