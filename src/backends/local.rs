@@ -523,6 +523,43 @@ mod tests {
         assert_eq!(wsl_cd_path("cmd.exe", Some("/home/me")), None);
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn wsl_spawn_passes_linux_cwd_via_cd() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!("tabir-wsl-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("wsl.exe");
+        let args_file = dir.join("args");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$@\" > {}\n",
+                args_file.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let options = LocalOptions {
+            command: script.to_string_lossy().into_owned(),
+            ..Default::default()
+        };
+        let session = spawn(&options, &Config::default(), 80, 24, Some(Path::new("/tmp")));
+        for _ in 0..100 {
+            if args_file.exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let got = std::fs::read_to_string(&args_file).unwrap_or_default();
+        drop(session);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(got, "--cd\n/tmp\n");
+    }
+
     #[test]
     fn process_cwd_reads_a_child_directory() {
         let mut child = Command::new("sh")
