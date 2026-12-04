@@ -116,10 +116,14 @@ pub fn show(
 
                         // The tab bar reserves vertical padding for this halo;
                         // without it the scroll area clips the glow above the
-                        // tab ears. A wide soft shadow plus a tighter one makes
-                        // the selected tab read clearly against its neighbors.
-                        let glow_painter = ui.painter().with_clip_rect(rect.expand(16.0));
-                        let depth_alpha = if theme.dark { 110 } else { 30 };
+                        // tab ears. Clip the halo at the tab's bottom edge so
+                        // the glow appears only on the left, top, and right.
+                        let glow_clip = Rect::from_min_max(
+                            Pos2::new(rect.left() - 16.0, rect.top() - 16.0),
+                            Pos2::new(rect.right() + 16.0, rect.bottom() - 5.0),
+                        );
+                        let glow_painter = ui.painter().with_clip_rect(glow_clip);
+                        let depth_alpha = if theme.dark { 96 } else { 26 };
                         glow_painter.add(
                             egui::epaint::Shadow {
                                 offset: [0, 2],
@@ -130,15 +134,15 @@ pub fn show(
                             .as_shape(rect, corner),
                         );
                         let (glow_alpha, inner_alpha) = if selected {
-                            if theme.dark { (92, 112) } else { (62, 78) }
+                            if theme.dark { (80, 100) } else { (30, 38) }
                         } else if hovered {
-                            if theme.dark { (60, 74) } else { (40, 50) }
+                            if theme.dark { (48, 62) } else { (18, 24) }
                         } else if theme.dark {
-                            (32, 38)
+                            (26, 34)
                         } else {
-                            (18, 22)
+                            (10, 14)
                         };
-                        let glow_color = tab.color.unwrap_or(theme.accent);
+                        let glow_color = Color32::WHITE;
                         if selected {
                             glow_painter.add(
                                 egui::epaint::Shadow {
@@ -147,7 +151,7 @@ pub fn show(
                                     spread: 3,
                                     color: with_alpha(
                                         glow_color,
-                                        if theme.dark { 44 } else { 30 },
+                                        if theme.dark { 34 } else { 18 },
                                     ),
                                 }
                                 .as_shape(rect, corner),
