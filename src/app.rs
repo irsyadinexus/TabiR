@@ -789,7 +789,15 @@ impl TabirApp {
             .map(|tab| tab.title(&self.config.config))
             .unwrap_or_else(|| "TabiR".into());
         match event {
-            PaneEvent::TitleChanged | PaneEvent::Progress => {
+            PaneEvent::TitleChanged { initial } => {
+                if !active && !initial {
+                    if let Some(index) = self.tab_index_by_id(tab_id) {
+                        self.tabs[index].has_activity = true;
+                    }
+                }
+                self.mark_recovery_dirty();
+            }
+            PaneEvent::Progress => {
                 if !active {
                     if let Some(index) = self.tab_index_by_id(tab_id) {
                         self.tabs[index].has_activity = true;

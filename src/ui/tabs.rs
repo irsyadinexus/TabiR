@@ -157,7 +157,7 @@ impl PaneLayout {
 
 #[derive(Debug)]
 pub enum PaneEvent {
-    TitleChanged,
+    TitleChanged { initial: bool },
     CwdChanged,
     Bell,
     ClipboardStore(String),
@@ -202,6 +202,7 @@ pub struct Pane {
     pub error: Option<String>,
     pub exit_message: Option<String>,
     pub title: Option<String>,
+    title_events: u32,
     short_title: Option<String>,
     pub cwd: Option<PathBuf>,
     pub bell_flash_until: Option<Instant>,
@@ -246,6 +247,7 @@ impl Pane {
             error: None,
             exit_message: None,
             title: None,
+            title_events: 0,
             short_title,
             cwd: inherited_cwd.map(|path| path.to_path_buf()),
             bell_flash_until: None,
@@ -299,6 +301,8 @@ impl Pane {
         self.error = None;
         self.close_reported = false;
         self.status = PaneStatus::Connecting;
+        self.title = None;
+        self.title_events = 0;
         let cwd = self.cwd.clone();
         self.start_session(config, cwd.as_deref());
     }
@@ -382,8 +386,10 @@ impl Pane {
     fn handle_screen_event(&mut self, event: ScreenEvent, events: &mut Vec<PaneEvent>) {
         match event {
             ScreenEvent::Title(title) => {
+                let initial = self.title_events == 0;
+                self.title_events = self.title_events.saturating_add(1);
                 self.title = title.map(|title| normalize_shell_title(&title));
-                events.push(PaneEvent::TitleChanged);
+                events.push(PaneEvent::TitleChanged { initial });
             }
             ScreenEvent::Cwd(path) => {
                 self.cwd = Some(path);
@@ -747,6 +753,33 @@ mod tests {
         assert_eq!(output_wide_fonts("한".as_bytes()), WideFonts::Cjk);
         assert_eq!(output_wide_fonts("😀".as_bytes()), WideFonts::Emoji);
         assert_eq!(output_wide_fonts("中😀".as_bytes()), WideFonts::All);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn first_pane_title_is_not_activity() {
+        let config = Config::default();
+        let mut profile = Profile::new("local", "Test");
+        profile.options = serde_yaml::from_str("command: /bin/sh\n").unwrap();
+        let mut pane = Pane::new(1, profile, &config, 80, 24, None);
+
+        let mut events = Vec::new();
+        for event in pane.screen.feed(b"\x1b]0;first\x07") {
+            pane.handle_screen_event(event, &mut events);
+        }
+        assert!(matches!(
+            events.last(),
+            Some(PaneEvent::TitleChanged { initial: true })
+        ));
+
+        let mut events = Vec::new();
+        for event in pane.screen.feed(b"\x1b]0;second\x07") {
+            pane.handle_screen_event(event, &mut events);
+        }
+        assert!(matches!(
+            events.last(),
+            Some(PaneEvent::TitleChanged { initial: false })
+        ));
     }
 
     #[cfg(target_os = "linux")]
