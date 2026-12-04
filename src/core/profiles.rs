@@ -525,6 +525,13 @@ pub fn detect_shells() -> Vec<Shell> {
     shells
 }
 
+fn default_shell_source(builtins: &[Profile]) -> Option<&Profile> {
+    ["local:powershell-core", "local:powershell"]
+        .iter()
+        .find_map(|id| builtins.iter().find(|p| p.id == *id))
+        .or_else(|| builtins.first())
+}
+
 fn detect_unix_shells(shells: &mut Vec<Shell>) {
     let mut paths: Vec<String> = Vec::new();
     for file in ["/etc/shells", "/usr/share/defaults/etc/shells"] {
@@ -942,10 +949,12 @@ impl ProfilesService {
             builtins.push(profile);
         }
 
-        // Make sure the default profile id from the config exists.
+        // Make sure the default profile id from the config exists. Prefer
+        // PowerShell Core when available, then Windows PowerShell, then the
+        // first detected shell.
         if !builtins.iter().any(|p| p.id == "local:default") {
-            if let Some(first) = builtins.first().cloned() {
-                let mut profile = first;
+            if let Some(source) = default_shell_source(&builtins).cloned() {
+                let mut profile = source;
                 profile.id = "local:default".into();
                 profile.name = "Default shell".into();
                 builtins.insert(0, profile);
@@ -1266,6 +1275,30 @@ options:
         .unwrap();
         let yaml = serde_yaml::to_string(&profile).unwrap();
         assert!(yaml.contains("pluginOption: 42"));
+    }
+
+    #[test]
+    fn default_shell_prefers_powershell_core() {
+        let mut cmd = Profile::new("local", "CMD");
+        cmd.id = "local:cmd".into();
+        let mut core = Profile::new("local", "PowerShell Core");
+        core.id = "local:powershell-core".into();
+        let mut windows = Profile::new("local", "Windows PowerShell");
+        windows.id = "local:powershell".into();
+
+        assert_eq!(
+            default_shell_source(&[cmd.clone(), core.clone(), windows.clone()])
+                .map(|p| p.id.as_str()),
+            Some("local:powershell-core")
+        );
+        assert_eq!(
+            default_shell_source(&[cmd.clone(), windows.clone()]).map(|p| p.id.as_str()),
+            Some("local:powershell")
+        );
+        assert_eq!(
+            default_shell_source(std::slice::from_ref(&cmd)).map(|p| p.id.as_str()),
+            Some("local:cmd")
+        );
     }
 
     #[test]
