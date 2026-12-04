@@ -148,7 +148,20 @@ pub fn spawn(
     let cwd = resolve_cwd(requested_cwd.as_deref());
 
     let mut args = options.args.clone();
+    let mut wsl_cd = false;
     if cwd.is_none() {
+        if let Some(path) = requested_cwd.as_deref() {
+            if is_wsl_command(&command) && path.starts_with('/') {
+                // OSC 7 reports Linux paths from WSL shells. They cannot be
+                // passed as a Windows process cwd, but wsl.exe accepts them
+                // through --cd.
+                args.push("--cd".into());
+                args.push(path.to_string());
+                wsl_cd = true;
+            }
+        }
+    }
+    if cwd.is_none() && !wsl_cd {
         args.extend(options.home_dir_args.iter().cloned());
     }
 
@@ -186,6 +199,13 @@ fn resolve_cwd(value: Option<&str>) -> Option<PathBuf> {
     }
     let home = home_dir();
     home.is_dir().then_some(home)
+}
+
+fn is_wsl_command(command: &str) -> bool {
+    Path::new(command)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.eq_ignore_ascii_case("wsl.exe"))
 }
 
 pub fn build_environment(
