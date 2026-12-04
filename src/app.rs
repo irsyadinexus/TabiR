@@ -791,6 +791,7 @@ impl TabirApp {
         match event {
             PaneEvent::TitleChanged { initial } => {
                 if !active && !initial {
+                    self.mark_tab_activity(tab_id);
                 }
                 self.mark_recovery_dirty();
             }
