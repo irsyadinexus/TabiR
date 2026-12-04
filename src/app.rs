@@ -954,7 +954,7 @@ impl TabirApp {
         }
         let placement = self.config.config.appearance.tabs_location.clone();
         let bar_height =
-            (40.0 * self.config.config.appearance.spaciness).clamp(32.0, 64.0);
+            (52.0 * self.config.config.appearance.spaciness).clamp(38.0, 72.0);
         let frame = Frame::new()
             .fill(self.theme.panel)
             .inner_margin(Margin::symmetric(4, 4));
@@ -3583,7 +3583,7 @@ enum Direction {
 }
 
 fn tab_bar_height(config: &Config) -> f32 {
-    (40.0 * config.appearance.spaciness).clamp(32.0, 64.0)
+    (52.0 * config.appearance.spaciness).clamp(38.0, 72.0)
 }
 
 fn terminal_grid_size(

@@ -75,6 +75,8 @@ pub fn show(
             .max_width(available)
             .auto_shrink([false, true])
             .show(ui, |ui| {
+                let tab_pad = (7.0 * config.appearance.spaciness) as f32;
+                ui.add_space(tab_pad);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 3.0 * config.appearance.spaciness;
                     let total = tabs.len().max(1);
@@ -112,35 +114,60 @@ pub fn show(
                         };
                         let corner = CornerRadius::same(5);
 
-                        // Soft depth plus a colored halo make adjacent tabs
-                        // readable against the bar without adding a hard border.
-                        let glow_painter = ui.painter().with_clip_rect(rect.expand(14.0));
-                        let depth_alpha = if theme.dark { 135 } else { 38 };
+                        // The tab bar reserves vertical padding for this halo;
+                        // without it the scroll area clips the glow above the
+                        // tab ears. A wide soft shadow plus a tighter one makes
+                        // the selected tab read clearly against its neighbors.
+                        let glow_painter = ui.painter().with_clip_rect(rect.expand(16.0));
+                        let depth_alpha = if theme.dark { 110 } else { 30 };
                         glow_painter.add(
                             egui::epaint::Shadow {
                                 offset: [0, 2],
-                                blur: 7,
+                                blur: 8,
                                 spread: 1,
                                 color: Color32::from_black_alpha(depth_alpha),
                             }
                             .as_shape(rect, corner),
                         );
-                        let glow_alpha = if selected {
-                            if theme.dark { 72 } else { 48 }
+                        let (glow_alpha, inner_alpha) = if selected {
+                            if theme.dark { (92, 112) } else { (62, 78) }
                         } else if hovered {
-                            if theme.dark { 36 } else { 24 }
+                            if theme.dark { (60, 74) } else { (40, 50) }
                         } else if theme.dark {
-                            16
+                            (32, 38)
                         } else {
-                            10
+                            (18, 22)
                         };
                         let glow_color = tab.color.unwrap_or(theme.accent);
+                        if selected {
+                            glow_painter.add(
+                                egui::epaint::Shadow {
+                                    offset: [0, 0],
+                                    blur: 22,
+                                    spread: 3,
+                                    color: with_alpha(
+                                        glow_color,
+                                        if theme.dark { 44 } else { 30 },
+                                    ),
+                                }
+                                .as_shape(rect, corner),
+                            );
+                        }
                         glow_painter.add(
                             egui::epaint::Shadow {
                                 offset: [0, 0],
-                                blur: 11,
-                                spread: 1,
+                                blur: 14,
+                                spread: 2,
                                 color: with_alpha(glow_color, glow_alpha),
+                            }
+                            .as_shape(rect, corner),
+                        );
+                        glow_painter.add(
+                            egui::epaint::Shadow {
+                                offset: [0, 0],
+                                blur: 5,
+                                spread: 0,
+                                color: with_alpha(glow_color, inner_alpha),
                             }
                             .as_shape(rect, corner),
                         );
@@ -391,6 +418,7 @@ pub fn show(
                         state.tab_rects.push((index, rect));
                     }
                 });
+                ui.add_space(tab_pad);
             });
 
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
