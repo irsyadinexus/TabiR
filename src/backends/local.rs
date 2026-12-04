@@ -168,8 +168,12 @@ pub fn spawn(
     if cwd.is_none() && !wsl_cd {
         args.extend(options.home_dir_args.iter().cloned());
     }
+    inject_powershell_cwd_hook(&command, &mut args);
 
-    let env = build_environment(options, config);
+    let mut env = build_environment(options, config);
+    if is_wsl_command(&command) {
+        add_wsl_prompt_hook(&mut env);
+    }
 
     let (backend, rx) = spawn_pty(
         &command,
@@ -210,6 +214,62 @@ fn is_wsl_command(command: &str) -> bool {
         .file_name()
         .and_then(|name| name.to_str())
         .is_some_and(|name| name.eq_ignore_ascii_case("wsl.exe"))
+}
+
+const POWERSHELL_CWD_HOOK: &str = r#"$global:__tabir_prompt = $function:prompt; function global:prompt { try { $p = (Get-Location).ProviderPath; if ($p) { $u = [Uri]::new($p); [Console]::Write([char]27 + ']7;' + $u.AbsoluteUri + [char]7) } } catch {}; if ($global:__tabir_prompt) { & $global:__tabir_prompt } }"#;
+const WSL_PROMPT_HOOK: &str = r#"printf '\033]7;file://localhost%s\a' "$PWD""#;
+
+fn is_powershell_command(command: &str) -> bool {
+    let name = command
+        .trim()
+        .trim_matches('"')
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or("");
+    name.eq_ignore_ascii_case("pwsh.exe")
+        || name.eq_ignore_ascii_case("pwsh")
+        || name.eq_ignore_ascii_case("powershell.exe")
+        || name.eq_ignore_ascii_case("powershell")
+}
+
+fn inject_powershell_cwd_hook(command: &str, args: &mut Vec<String>) {
+    if !is_powershell_command(command) {
+        return;
+    }
+    let has_command = args.iter().any(|arg| {
+        matches!(
+            arg.to_ascii_lowercase().as_str(),
+            "-command" | "-c" | "-encodedcommand" | "-file" | "-f"
+        )
+    });
+    if has_command {
+        return;
+    }
+    args.push("-NoExit".into());
+    args.push("-Command".into());
+    args.push(POWERSHELL_CWD_HOOK.into());
+}
+
+fn add_wsl_prompt_hook(env: &mut BTreeMap<String, String>) {
+    env.entry("PROMPT_COMMAND".into())
+        .or_insert_with(|| WSL_PROMPT_HOOK.into());
+    let mut entries: Vec<String> = env
+        .get("WSLENV")
+        .map(|value| {
+            value
+                .split(':')
+                .filter(|entry| !entry.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    if !entries
+        .iter()
+        .any(|entry| entry.split('/').next() == Some("PROMPT_COMMAND"))
+    {
+        entries.push("PROMPT_COMMAND".into());
+    }
+    env.insert("WSLENV".into(), entries.join(":"));
 }
 
 #[cfg(target_os = "linux")]
@@ -423,6 +483,28 @@ pub fn build_environment(
 mod tests {
     use super::*;
     use std::process::Command;
+
+    #[test]
+    fn injects_powershell_cwd_hook_without_clobbering_custom_commands() {
+        let mut args = vec!["-nologo".to_string()];
+        inject_powershell_cwd_hook(r"C:\Program Files\PowerShell\7\pwsh.exe", &mut args);
+        assert!(args.iter().any(|arg| arg == "-NoExit"));
+        assert!(args.iter().any(|arg| arg == "-Command"));
+        assert!(args.iter().any(|arg| arg.contains("]7;")));
+
+        let mut custom = vec!["-NoProfile".to_string(), "-Command".to_string(), "Get-Date".into()];
+        let before = custom.clone();
+        inject_powershell_cwd_hook("powershell.exe", &mut custom);
+        assert_eq!(custom, before);
+    }
+
+    #[test]
+    fn wsl_prompt_hook_is_passed_through() {
+        let mut env = BTreeMap::new();
+        add_wsl_prompt_hook(&mut env);
+        assert!(env["PROMPT_COMMAND"].contains("]7;"));
+        assert_eq!(env["WSLENV"], "PROMPT_COMMAND");
+    }
 
     #[test]
     fn process_cwd_reads_a_child_directory() {

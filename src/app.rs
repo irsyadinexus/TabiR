@@ -261,6 +261,8 @@ struct Toast {
 struct RecoveryState {
     columns: u16,
     rows: u16,
+    #[serde(default)]
+    last_cwd: Option<PathBuf>,
     tabs: Vec<RecoveredTab>,
 }
 
@@ -453,6 +455,7 @@ impl TabirApp {
     }
 
     fn startup(&mut self, ctx: &egui::Context) {
+        let fallback_cwd = self.recovery_last_cwd();
         if let Some(open) = self.cli.open.clone() {
             self.startup_open(&open);
         } else if let Some(profile) = self.cli.profile.clone().or_else(|| self.cli.command.clone()) {
@@ -470,11 +473,11 @@ impl TabirApp {
         {
             // restored
         } else {
-            self.open_default_tab();
+            self.open_default_tab_at(fallback_cwd.as_deref());
         }
 
         if self.tabs.is_empty() {
-            self.open_default_tab();
+            self.open_default_tab_at(fallback_cwd.as_deref());
         }
         if self.config.config.enable_welcome_tab && !self.cli.hidden {
             self.show_welcome = true;
@@ -485,9 +488,9 @@ impl TabirApp {
         }
     }
 
-    fn open_default_tab(&mut self) {
+    fn open_default_tab_at(&mut self, cwd: Option<&Path>) {
         if let Some(profile) = self.default_profile() {
-            self.open_tab_with_profile(profile, None);
+            self.open_tab_with_profile(profile, cwd);
         } else {
             self.toast(
                 ToastKind::Error,
@@ -495,6 +498,13 @@ impl TabirApp {
                 "No shell or profile is available.",
             );
         }
+    }
+
+    fn recovery_last_cwd(&self) -> Option<PathBuf> {
+        let source = std::fs::read_to_string(self.recovery_path()).ok()?;
+        serde_json::from_str::<RecoveryState>(&source)
+            .ok()
+            .and_then(|state| state.last_cwd)
     }
 
     fn startup_open(&mut self, value: &str) {
@@ -3393,32 +3403,55 @@ impl TabirApp {
         self.config_dir.join("recovery.json")
     }
 
-    fn save_recovery_now(&mut self) {
-        if !self.config.config.recover_tabs {
-            return;
+    fn current_local_cwd(&self) -> Option<PathBuf> {
+        if let Some(tab) = self.tabs.get(self.active_tab) {
+            if let Some(pane) = tab.active() {
+                if pane.profile.kind == "local" {
+                    if let Some(cwd) = pane.current_cwd() {
+                        return Some(cwd);
+                    }
+                }
+            }
         }
-        let mut tabs = Vec::new();
         for tab in &self.tabs {
-            let panes = tab
-                .panes
-                .iter()
-                .map(|pane| RecoveredPane {
-                    id: pane.id,
-                    cwd: pane.current_cwd(),
-                    profile: pane.profile.clone(),
-                })
-                .collect();
-            tabs.push(RecoveredTab {
-                title: tab.user_title.clone(),
-                color: tab.color.map(theme::hex),
-                active_pane: tab.active_pane,
-                layout: tab.layout.clone(),
-                panes,
-            });
+            for pane in &tab.panes {
+                if pane.profile.kind == "local" {
+                    if let Some(cwd) = pane.current_cwd() {
+                        return Some(cwd);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn save_recovery_now(&mut self) {
+        let last_cwd = self.current_local_cwd().or_else(|| self.recovery_last_cwd());
+        let mut tabs = Vec::new();
+        if self.config.config.recover_tabs {
+            for tab in &self.tabs {
+                let panes = tab
+                    .panes
+                    .iter()
+                    .map(|pane| RecoveredPane {
+                        id: pane.id,
+                        cwd: pane.current_cwd(),
+                        profile: pane.profile.clone(),
+                    })
+                    .collect();
+                tabs.push(RecoveredTab {
+                    title: tab.user_title.clone(),
+                    color: tab.color.map(theme::hex),
+                    active_pane: tab.active_pane,
+                    layout: tab.layout.clone(),
+                    panes,
+                });
+            }
         }
         let state = RecoveryState {
             columns: self.terminal_size.0,
             rows: self.terminal_size.1,
+            last_cwd,
             tabs,
         };
         match serde_json::to_string(&state) {
@@ -3460,6 +3493,7 @@ impl TabirApp {
             return false;
         }
         self.terminal_size = (state.columns.max(20), state.rows.max(4));
+        let fallback_cwd = state.last_cwd;
         let mut restored = 0;
         for recovered in state.tabs {
             let mut panes = Vec::new();
@@ -3468,7 +3502,7 @@ impl TabirApp {
                 let new_id = self.next_pane_id;
                 self.next_pane_id += 1;
                 mapping.insert(pane.id, new_id);
-                let cwd = pane.cwd;
+                let cwd = pane.cwd.or_else(|| fallback_cwd.clone());
                 panes.push(Pane::new(
                     new_id,
                     pane.profile,
