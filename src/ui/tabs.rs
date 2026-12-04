@@ -177,6 +177,23 @@ pub enum PaneStatus {
     Error,
 }
 
+fn is_pwsh_name(value: &str) -> bool {
+    let value = value.trim().trim_matches('"');
+    let lower = value.to_ascii_lowercase();
+    lower.ends_with("pwsh.exe")
+        || lower.ends_with("pwsh")
+        || lower.contains("\\pwsh.exe")
+        || lower.contains("/pwsh.exe")
+}
+
+fn normalize_shell_title(title: &str) -> String {
+    if is_pwsh_name(title) {
+        "PWSH".to_string()
+    } else {
+        title.to_string()
+    }
+}
+
 pub struct Pane {
     pub id: u64,
     pub profile: Profile,
@@ -185,6 +202,7 @@ pub struct Pane {
     pub error: Option<String>,
     pub exit_message: Option<String>,
     pub title: Option<String>,
+    short_title: Option<String>,
     pub cwd: Option<PathBuf>,
     pub bell_flash_until: Option<Instant>,
     pub last_output: Instant,
@@ -209,6 +227,12 @@ impl Pane {
             .terminal_color_scheme(config)
             .unwrap_or_else(|| config.color_scheme().clone())
             .palette();
+        let short_title = match profile.typed_options(config) {
+            TypedOptions::Local(options) if is_pwsh_name(&options.command) => {
+                Some("PWSH".to_string())
+            }
+            _ => None,
+        };
         let mut pane = Self {
             id,
             profile,
@@ -222,6 +246,7 @@ impl Pane {
             error: None,
             exit_message: None,
             title: None,
+            short_title,
             cwd: inherited_cwd.map(|path| path.to_path_buf()),
             bell_flash_until: None,
             last_output: Instant::now(),
@@ -357,7 +382,7 @@ impl Pane {
     fn handle_screen_event(&mut self, event: ScreenEvent, events: &mut Vec<PaneEvent>) {
         match event {
             ScreenEvent::Title(title) => {
-                self.title = title;
+                self.title = title.map(|title| normalize_shell_title(&title));
                 events.push(PaneEvent::TitleChanged);
             }
             ScreenEvent::Cwd(path) => {
@@ -396,17 +421,24 @@ impl Pane {
     }
 
     pub fn current_cwd(&self) -> Option<PathBuf> {
-        self.screen.cwd.clone().or_else(|| self.cwd.clone())
+        self.screen
+            .cwd
+            .clone()
+            .or_else(|| self.session.as_ref().and_then(|session| session.cwd()))
+            .or_else(|| self.cwd.clone())
     }
 
     pub fn title(&self, _config: &Config) -> String {
         if self.profile.disable_dynamic_title {
-            return self.profile.name.clone();
+            return self
+                .short_title
+                .clone()
+                .unwrap_or_else(|| self.profile.name.clone());
         }
-        self.screen
-            .title
+        self.title
             .clone()
             .filter(|title| !title.trim().is_empty())
+            .or_else(|| self.short_title.clone())
             .unwrap_or_else(|| self.profile.name.clone())
     }
 
@@ -533,19 +565,13 @@ impl Tab {
         self.pane_mut(self.active_pane)
     }
 
-    pub fn title(&self, _config: &Config) -> String {
+    pub fn title(&self, config: &Config) -> String {
         if let Some(title) = &self.user_title {
             return title.clone();
         }
-        if let Some(pane) = self.active() {
-            if let Some(title) = &pane.title {
-                if !pane.profile.disable_dynamic_title && !title.trim().is_empty() {
-                    return title.clone();
-                }
-            }
-            return pane.profile.name.clone();
-        }
-        "TabiR".into()
+        self.active()
+            .map(|pane| pane.title(config))
+            .unwrap_or_else(|| "TabiR".into())
     }
 
     pub fn icon(&self) -> &str {
@@ -721,6 +747,33 @@ mod tests {
         assert_eq!(output_wide_fonts("한".as_bytes()), WideFonts::Cjk);
         assert_eq!(output_wide_fonts("😀".as_bytes()), WideFonts::Emoji);
         assert_eq!(output_wide_fonts("中😀".as_bytes()), WideFonts::All);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn pane_reports_shell_process_cwd_without_osc7() {
+        let config = Config::default();
+        let mut profile = Profile::new("local", "sh");
+        profile.options = serde_yaml::from_str("command: /bin/sh\n").unwrap();
+        let pane = Pane::new(1, profile, &config, 80, 24, None);
+        assert_eq!(
+            pane.current_cwd(),
+            Some(crate::core::util::home_dir())
+        );
+    }
+
+    #[test]
+    fn powershell_core_titles_use_pwsh() {
+        assert_eq!(
+            normalize_shell_title(r"C:\Program Files\PowerShell\7\pwsh.exe"),
+            "PWSH"
+        );
+        assert_eq!(normalize_shell_title("/usr/bin/pwsh"), "PWSH");
+        assert_eq!(normalize_shell_title("\"pwsh.exe\""), "PWSH");
+        assert_eq!(
+            normalize_shell_title(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"),
+            r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
+        );
     }
 
     #[test]

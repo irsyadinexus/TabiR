@@ -53,6 +53,10 @@ impl SessionBackend for LocalBackend {
     fn pid(&self) -> Option<u32> {
         self.child.process_id()
     }
+
+    fn cwd(&self) -> Option<PathBuf> {
+        self.child.process_id().and_then(process_cwd)
+    }
 }
 
 /// Spawn an arbitrary program inside a PTY.
@@ -208,6 +212,169 @@ fn is_wsl_command(command: &str) -> bool {
         .is_some_and(|name| name.eq_ignore_ascii_case("wsl.exe"))
 }
 
+#[cfg(target_os = "linux")]
+fn process_cwd(pid: u32) -> Option<PathBuf> {
+    let path = std::fs::read_link(format!("/proc/{pid}/cwd")).ok()?;
+    path.is_dir().then_some(path)
+}
+
+#[cfg(windows)]
+fn process_cwd(pid: u32) -> Option<PathBuf> {
+    use std::ffi::c_void;
+    use std::mem::size_of;
+
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ,
+    };
+    use windows_sys::Wdk::System::Threading::{
+        NtQueryInformationProcess, ProcessBasicInformation,
+    };
+
+    #[repr(C)]
+    struct BasicInformation {
+        exit_status: i32,
+        peb_base_address: *mut c_void,
+        affinity_mask: usize,
+        base_priority: i32,
+        unique_process_id: usize,
+        inherited_from_unique_process_id: usize,
+    }
+
+    #[repr(C)]
+    struct PebPrefix {
+        reserved1: [u8; 2],
+        being_debugged: u8,
+        reserved2: [u8; 1],
+        reserved3: [*mut c_void; 2],
+        ldr: *mut c_void,
+        process_parameters: *mut c_void,
+    }
+
+    #[repr(C)]
+    struct UnicodeString {
+        length: u16,
+        maximum_length: u16,
+        buffer: *mut u16,
+    }
+
+    #[repr(C)]
+    struct CurDir {
+        dos_path: UnicodeString,
+        handle: HANDLE,
+    }
+
+    #[repr(C)]
+    struct ProcessParametersPrefix {
+        maximum_length: u32,
+        length: u32,
+        flags: u32,
+        debug_flags: u32,
+        console_handle: HANDLE,
+        console_flags: u32,
+        padding: u32,
+        standard_input: HANDLE,
+        standard_output: HANDLE,
+        standard_error: HANDLE,
+        current_directory: CurDir,
+    }
+
+    unsafe fn read_memory(
+        process: HANDLE,
+        address: *const c_void,
+        buffer: *mut c_void,
+        size: usize,
+    ) -> bool {
+        let mut read = 0usize;
+        unsafe {
+            ReadProcessMemory(process, address, buffer, size, &mut read) != 0 && read == size
+        }
+    }
+
+    unsafe fn query(handle: HANDLE) -> Option<PathBuf> {
+        let mut info: BasicInformation = unsafe { std::mem::zeroed() };
+        let mut returned = 0u32;
+        let status = unsafe {
+            NtQueryInformationProcess(
+                handle,
+                ProcessBasicInformation,
+                &mut info as *mut BasicInformation as *mut c_void,
+                size_of::<BasicInformation>() as u32,
+                &mut returned,
+            )
+        };
+        if status < 0 || info.peb_base_address.is_null() {
+            return None;
+        }
+
+        let mut peb: PebPrefix = unsafe { std::mem::zeroed() };
+        if !unsafe {
+            read_memory(
+                handle,
+                info.peb_base_address.cast(),
+                &mut peb as *mut PebPrefix as *mut c_void,
+                size_of::<PebPrefix>(),
+            )
+        } || peb.process_parameters.is_null()
+        {
+            return None;
+        }
+
+        let mut parameters: ProcessParametersPrefix = unsafe { std::mem::zeroed() };
+        if !unsafe {
+            read_memory(
+                handle,
+                peb.process_parameters,
+                &mut parameters as *mut ProcessParametersPrefix as *mut c_void,
+                size_of::<ProcessParametersPrefix>(),
+            )
+        } {
+            return None;
+        }
+
+        let string = parameters.current_directory.dos_path;
+        let length = string.length as usize;
+        if length == 0 || length > 32 * 1024 || length % 2 != 0 || string.buffer.is_null() {
+            return None;
+        }
+        let mut utf16 = vec![0u16; length / 2];
+        if !unsafe {
+            read_memory(
+                handle,
+                string.buffer.cast(),
+                utf16.as_mut_ptr().cast(),
+                length,
+            )
+        } {
+            return None;
+        }
+        let path = PathBuf::from(String::from_utf16_lossy(&utf16));
+        path.is_dir().then_some(path)
+    }
+
+    unsafe {
+        let handle = OpenProcess(
+            PROCESS_QUERY_INFORMATION | PROCESS_VM_READ,
+            0,
+            pid,
+        );
+        if handle == 0 {
+            return None;
+        }
+        let result = unsafe { query(handle) };
+        unsafe {
+            CloseHandle(handle);
+        }
+        result
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn process_cwd(_pid: u32) -> Option<PathBuf> {
+    None
+}
+
 pub fn build_environment(
     options: &LocalOptions,
     config: &Config,
@@ -251,4 +418,22 @@ pub fn build_environment(
         }
     }
     env
+}
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    #[test]
+    fn process_cwd_reads_a_child_directory() {
+        let mut child = Command::new("sh")
+            .args(["-c", "sleep 10"])
+            .current_dir("/tmp")
+            .spawn()
+            .expect("spawn child");
+        let cwd = process_cwd(child.id());
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(cwd, Some(PathBuf::from("/tmp")));
+    }
 }

@@ -1,6 +1,7 @@
 //! Sessions: the process/connection side of a terminal pane.
 
 use std::io;
+use std::path::PathBuf;
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TryRecvError};
 use std::time::{Duration, Instant};
 
@@ -78,6 +79,9 @@ pub trait SessionBackend: Send {
     fn close(&mut self);
     fn is_open(&self) -> bool;
     fn pid(&self) -> Option<u32> {
+        None
+    }
+    fn cwd(&self) -> Option<PathBuf> {
         None
     }
 }
@@ -276,6 +280,10 @@ impl SessionHandle {
 
     pub fn pid(&self) -> Option<u32> {
         self.backend.as_ref().and_then(|backend| backend.pid())
+    }
+
+    pub fn cwd(&self) -> Option<PathBuf> {
+        self.backend.as_ref().and_then(|backend| backend.cwd())
     }
 
     pub fn backend(&mut self) -> Option<&mut Box<dyn SessionBackend>> {
