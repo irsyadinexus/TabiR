@@ -35,7 +35,6 @@ it can be installed next to Tabby without shared state.
 
 ## Downloads
 
-TabiR 0.1.5 is the current release. Use the
 [latest release](https://github.com/irsyadinexus/TabiR/releases/latest):
 
 - **Windows x64 installer**: `TabiR-x64-setup.exe` installs under
@@ -51,6 +50,14 @@ TabiR 0.1.5 is the current release. Use the
   a desktop launcher, an icon and documentation.
 - **Linux x64 portable**: `TabiR-x64-linux.tar.gz` contains `tabir`, a desktop
   launcher, an icon, the README and the LICENSE.
+
+On Ubuntu, install the downloaded package:
+
+```sh
+sudo apt install ./TabiR-x64-linux.deb
+```
+
+For the portable archive, extract it and start `./TabiR-x64-linux/tabir`.
 
 ## Build
 
@@ -79,6 +86,11 @@ The installer uses `C:\Program Files\TabiR` by default. It creates all-users
 Start Menu entries and an optional desktop shortcut. It registers an
 uninstaller in Windows Settings and writes `dist/TabiR-x64-setup.exe`.
 
+Windows release builds use the Windows GUI subsystem. No console window opens.
+Windows uses the wgpu/DX12 renderer with an OpenGL fallback. This avoids the
+blank window that native OpenGL produces in some remote sessions and virtual
+machines.
+
 ### macOS Apple Silicon
 
 Build on macOS 26 or later. Install Xcode Command Line Tools and Rust:
@@ -102,6 +114,16 @@ attribute:
 xattr -dr com.apple.quarantine /Applications/TabiR.app
 ```
 
+If macOS still reports that TabiR is damaged, apply an ad-hoc signature and
+remove the quarantine attribute:
+
+```sh
+codesign --force --deep --sign - /Applications/TabiR.app
+xattr -dr com.apple.quarantine /Applications/TabiR.app
+```
+
+The signing command requires Xcode Command Line Tools.
+
 ### Linux x64 (Ubuntu)
 
 Build on Ubuntu x86_64 with Rust, `dpkg-deb` and `objdump` installed:
@@ -120,26 +142,20 @@ The script builds the native Linux binary and writes:
   `/usr/share/icons/hicolor/1024x1024/apps/tabir.png` and documentation under
   `/usr/share/doc/tabir/`.
 
-Install the Debian package on Ubuntu:
+The binary embeds the fonts, colour schemes, locales and configuration
+defaults. The Debian package declares the X11, Wayland, OpenGL/EGL and Vulkan
+runtime libraries that the desktop renderer can load. Official release
+packages build on Ubuntu 24.04 and require glibc 2.39 or later.
 
-```sh
-sudo apt install ./dist/TabiR-x64-linux.deb
-```
+Linux and macOS use the OpenGL renderer by default and fall back to wgpu. Set
+`TABIR_RENDERER=glow` or `TABIR_RENDERER=wgpu` to force one backend. On Linux,
+native notifications use `notify-send` when it is installed.
 
-For the portable archive, extract it and start `./TabiR-x64-linux/tabir`. The
-binary embeds the fonts, colour schemes, locales and configuration defaults.
-The Debian package declares the X11, Wayland, OpenGL/EGL and Vulkan runtime
-libraries that the desktop renderer can load.
-
-Release builds use the Windows GUI subsystem. No console window opens. Windows
-uses the wgpu/DX12 renderer with an OpenGL fallback. This avoids the blank
-window that native OpenGL produces in some remote sessions and virtual
-machines. Set `TABIR_RENDERER=glow` or `TABIR_RENDERER=wgpu` to force one
-backend.
-
-TabiR appends startup diagnostics to `%APPDATA%\tabir\tabir.log`, or to the
-configured config directory. The log records the selected renderer, graphics
-errors, panics with a backtrace, and the first rendered frame.
+TabiR writes startup diagnostics to `tabir.log` in the configuration directory:
+`%APPDATA%\tabir\tabir.log` on Windows, `~/.config/tabir/tabir.log` on Linux
+and `~/Library/Application Support/tabir/tabir.log` on macOS. The log records
+the selected renderer, graphics errors, panics with a backtrace, and the first
+rendered frame.
 
 ## Configuration
 
