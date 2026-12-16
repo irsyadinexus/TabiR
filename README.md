@@ -35,7 +35,7 @@ it can be installed next to Tabby without shared state.
 
 ## Downloads
 
-TabiR 0.1.4 is the current release. Use the
+TabiR 0.1.5 is the current release. Use the
 [latest release](https://github.com/irsyadinexus/TabiR/releases/latest):
 
 - **Windows x64 installer**: `TabiR-x64-setup.exe` installs under
@@ -47,6 +47,10 @@ TabiR 0.1.4 is the current release. Use the
   `TabiR.app` to **Applications**, then eject the image.
 - **macOS Apple Silicon app**: `TabiR-arm64.app.zip` contains the unsigned
   `TabiR.app` bundle.
+- **Linux x64 Ubuntu package**: `TabiR-x64-linux.deb` installs `/usr/bin/tabir`,
+  a desktop launcher, an icon and documentation.
+- **Linux x64 portable**: `TabiR-x64-linux.tar.gz` contains `tabir`, a desktop
+  launcher, an icon, the README and the LICENSE.
 
 ## Build
 
