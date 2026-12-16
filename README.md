@@ -35,7 +35,7 @@ it can be installed next to Tabby without shared state.
 
 ## Downloads
 
-TabiR 0.1.3 is the current release. Use the
+TabiR 0.1.4 is the current release. Use the
 [latest release](https://github.com/irsyadinexus/TabiR/releases/latest):
 
 - **Windows x64 installer**: `TabiR-x64-setup.exe` installs under
