@@ -35,6 +35,8 @@ it can be installed next to Tabby without shared state.
 
 ## Downloads
 
+TabiR 0.1.5 is the current release. Version 0.1.5 adds Linux x64 packages for
+Ubuntu 24.04. Use the
 [latest release](https://github.com/irsyadinexus/TabiR/releases/latest):
 
 - **Windows x64 installer**: `TabiR-x64-setup.exe` installs under
