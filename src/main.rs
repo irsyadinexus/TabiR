@@ -94,6 +94,7 @@ fn run_app(
             .with_inner_size([1100.0, 700.0])
             .with_min_inner_size([480.0, 280.0])
             .with_title("TabiR")
+            .with_app_id("tabir")
             .with_icon(icon),
         ..Default::default()
     };

@@ -98,6 +98,35 @@ attribute:
 xattr -dr com.apple.quarantine /Applications/TabiR.app
 ```
 
+### Linux x64 (Ubuntu)
+
+Build on Ubuntu x86_64 with Rust, `dpkg-deb` and `objdump` installed:
+
+```sh
+./scripts/build-linux-x64.sh
+```
+
+The script builds the native Linux binary and writes:
+
+- `dist/TabiR-x64-linux.tar.gz` contains the portable `TabiR-x64-linux/`
+  directory with `tabir`, `tabir.desktop`, `icon.png`, `README.md` and
+  `LICENSE`.
+- `dist/TabiR-x64-linux.deb` installs `/usr/bin/tabir`, a desktop entry in
+  `/usr/share/applications/tabir.desktop`, an icon in
+  `/usr/share/icons/hicolor/1024x1024/apps/tabir.png` and documentation under
+  `/usr/share/doc/tabir/`.
+
+Install the Debian package on Ubuntu:
+
+```sh
+sudo apt install ./dist/TabiR-x64-linux.deb
+```
+
+For the portable archive, extract it and start `./TabiR-x64-linux/tabir`. The
+binary embeds the fonts, colour schemes, locales and configuration defaults.
+The Debian package declares the X11, Wayland, OpenGL/EGL and Vulkan runtime
+libraries that the desktop renderer can load.
+
 Release builds use the Windows GUI subsystem. No console window opens. Windows
 uses the wgpu/DX12 renderer with an OpenGL fallback. This avoids the blank
 window that native OpenGL produces in some remote sessions and virtual

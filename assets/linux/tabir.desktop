@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=TabiR
+GenericName=Terminal Emulator
+Comment=Native Rust terminal emulator ported from Tabby
+Exec=tabir %U
+TryExec=tabir
+Icon=tabir
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=terminal;shell;console;ssh;serial;telnet;tabby;
+StartupNotify=true
+StartupWMClass=tabir
